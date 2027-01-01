@@ -15,7 +15,7 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
   await C.ready();
   await mongoose.connect(url);
   await mongoose.connection.dropDatabase();
-  const { server, io: sio } = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 100 });
+  const { server, io: sio } = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 100, adminUsername: 'bob' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { sio.close(); await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
@@ -107,5 +107,29 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     const carol = await register('carol', 'i4');
     assert.equal((await call('/files/' + fileId, { cookie: eve.cookie })).status, 200);
     assert.equal((await call('/files/' + fileId, { cookie: carol.cookie })).status, 404);
+  });
+
+  await t.test('only the admin can invite, list and remove users', async () => {
+    const del = (name, cookie) => fetch(`${base}/api/admin/users/${name}`, { method: 'DELETE', headers: { origin, cookie } });
+    assert.equal((await call('/admin/users')).status, 401);
+    assert.equal((await call('/admin/users', { cookie: eve.cookie })).status, 403);
+    assert.equal((await call('/admin/invites', { cookie: eve.cookie, body: {} })).status, 403);
+    assert.equal((await del('bob', eve.cookie)).status, 403);
+
+    const { code } = await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json();
+    const dave = await register('dave', code);
+    assert.equal(dave.res.status, 200);
+    const socket = await connect(dave.cookie);
+    assert.deepEqual(await socket.emitWithAck('send', C.encryptMessage(dave.identity, eve.identity, { text: 'x' })), { ok: true });
+    const listed = await (await call('/admin/users', { cookie: bob.cookie })).json();
+    assert.ok(listed.some((u) => u.username === 'dave' && !u.admin));
+
+    const dropped = new Promise((r) => socket.once('disconnect', r));
+    assert.equal((await del('dave', bob.cookie)).status, 200);
+    await dropped;
+    assert.equal((await call('/users', { cookie: dave.cookie })).status, 401);
+    assert.equal(await Message.countDocuments({ from: 'dave' }), 0);
+    assert.equal((await del('dave', bob.cookie)).status, 404);
+    assert.equal((await del('bob', bob.cookie)).status, 400);
   });
 });

@@ -25,14 +25,14 @@ function Login({ onLogin }) {
         const salt = C.newSalt();
         const { authKey, wrapKey } = C.deriveFromPassword(f.password, salt);
         const { identity, keyBundle } = C.createIdentity(username, wrapKey);
-        await api('/register', { body: { username, invite: f.invite.trim(), salt, authKey, keyBundle,
+        const { admin } = await api('/register', { body: { username, invite: f.invite.trim(), salt, authKey, keyBundle,
           signPublic: identity.signPublic, boxPublic: identity.boxPublic } });
-        onLogin(identity);
+        onLogin({ ...identity, admin });
       } else {
         const { salt } = await api('/salt?username=' + encodeURIComponent(username));
         const { authKey, wrapKey } = C.deriveFromPassword(f.password, salt);
-        const { keyBundle } = await api('/login', { body: { username, authKey } });
-        onLogin(C.openIdentity(username, keyBundle, wrapKey));
+        const { keyBundle, admin } = await api('/login', { body: { username, authKey } });
+        onLogin({ ...C.openIdentity(username, keyBundle, wrapKey), admin });
       }
     } catch (e) {
       setError(e.message);

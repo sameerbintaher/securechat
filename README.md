@@ -5,12 +5,16 @@ One-to-one end-to-end encrypted chat and file sharing for a small, invite-only g
 ## Run it on a server
 You need a Linux server with Docker and a domain name pointing to it (ports 80 and 443 open).
 
-    cp .env.example .env      # fill in all three values
+    cp .env.example .env      # fill in the values
     docker compose up -d --build
     docker compose exec app node server/admin.js invite
 
 Each invite code works once and expires after 48 hours. Send it over a channel you trust.
 Remove a person with `node server/admin.js remove <username>`, then `docker compose restart app`.
+
+## Admin panel
+Set `ADMIN_USERNAME` to your own username to get an **Admin panel** button for creating invites and removing users.
+Register that account before inviting anyone, so nobody else can take the name.
 
 ## Develop
     npm install

@@ -1,0 +1,16 @@
+import { User, Session, Invite, Message, File } from './models.js';
+import { token, sha256 } from './security.js';
+
+export async function createInvite() {
+  const code = token(18);
+  await Invite.create({ codeHash: sha256(code), expiresAt: new Date(Date.now() + 48 * 3600_000) });
+  return code;
+}
+
+// Deletes the account with its sessions, messages and files. Returns false if there is no such user.
+export async function removeAccount(name) {
+  await Session.deleteMany({ username: name });
+  await Message.deleteMany({ $or: [{ from: name }, { to: name }] });
+  await File.deleteMany({ $or: [{ owner: name }, { recipient: name }] });
+  return (await User.deleteOne({ username: name })).deletedCount > 0;
+}

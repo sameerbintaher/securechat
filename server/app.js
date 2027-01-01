@@ -10,6 +10,7 @@ import sodium from 'libsodium-wrappers-sumo';
 import { User, Session, Invite, Message, File } from './models.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
 import { verifyEnvelope } from '../shared/crypto.js';
+import { createInvite, removeAccount } from './accounts.js';
 
 export const MAX_FILE = 10 * 1024 * 1024;
 const QUOTA = 200 * 1024 * 1024;
@@ -34,7 +35,7 @@ const Envelope = z.strictObject({
 
 const publicUser = (u) => ({ username: u.username, signPublic: u.signPublic, boxPublic: u.boxPublic });
 
-export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader }) {
+export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername }) {
   await sodium.ready;
   const app = express();
   const server = http.createServer(app);
@@ -85,11 +86,13 @@ export async function createServer({ origin, secret, production = false, staticD
     req.session = s;
     next();
   };
+  const isAdmin = (name) => !!adminUsername && name === adminUsername;
+  const adminOnly = (req, res, next) => isAdmin(req.user) ? next() : res.status(403).json({ error: 'not allowed' });
   async function startSession(res, user) {
     const raw = token();
     await Session.create({ tokenHash: sha256(raw), username: user.username, expiresAt: new Date(Date.now() + SESSION_MS) });
     res.cookie(cookieName, raw, { ...cookieOptions, maxAge: SESSION_MS });
-    res.json({ username: user.username, keyBundle: user.keyBundle });
+    res.json({ username: user.username, keyBundle: user.keyBundle, admin: isAdmin(user.username) });
   }
 
   api.get('/salt', authLimiter, async (req, res) => {
@@ -131,6 +134,23 @@ export async function createServer({ origin, secret, production = false, staticD
   api.get('/users', auth, async (req, res) => {
     const users = await User.find({ username: { $ne: req.user } }).sort({ username: 1 }).limit(200).lean();
     res.json(users.map(publicUser));
+  });
+
+  api.post('/admin/invites', auth, adminOnly, async (req, res) => {
+    res.json({ code: await createInvite() });
+  });
+
+  api.get('/admin/users', auth, adminOnly, async (req, res) => {
+    const users = await User.find().sort({ username: 1 }).select('username').lean();
+    res.json(users.map((u) => ({ username: u.username, admin: isAdmin(u.username) })));
+  });
+
+  api.delete('/admin/users/:username', auth, adminOnly, async (req, res) => {
+    const name = username.parse(req.params.username);
+    if (name === req.user) return res.status(400).json({ error: 'you cannot remove yourself' });
+    if (!await removeAccount(name)) return res.status(404).json({ error: 'no such user' });
+    io.in(`user:${name}`).disconnectSockets(true);
+    res.json({ ok: true });
   });
 
   api.get('/messages/:peer', auth, async (req, res) => {

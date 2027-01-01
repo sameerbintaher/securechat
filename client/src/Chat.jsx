@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import * as C from '../../shared/crypto.js';
 import { api } from './api.js';
+import Admin from './Admin.jsx';
 
 const MAX_FILE = 10 * 1024 * 1024;
 
@@ -23,6 +24,7 @@ export default function Chat({ me, onLogout }) {
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState('');
   const [showNumber, setShowNumber] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
   const [, setTrusted] = useState(0);
   const socket = useRef(null);
   const peerRef = useRef(null);
@@ -64,6 +66,7 @@ export default function Chat({ me, onLogout }) {
   function select(u) {
     peerRef.current = u;
     setPeer(u);
+    setShowAdmin(false);
     setMessages([]);
     setShowNumber(false);
     loadHistory(u).catch((e) => setStatus(e.message));
@@ -112,13 +115,19 @@ export default function Chat({ me, onLogout }) {
     onLogout();
   }
 
+  function openAdmin() {
+    peerRef.current = null;
+    setPeer(null);
+    setShowAdmin(true);
+  }
+
   function trust() {
     localStorage.setItem(pinKey(me.username, peer.username), fingerprint(peer));
     setTrusted((n) => n + 1);
   }
 
   return (
-    <div className={'chat' + (peer ? ' open' : '')}>
+    <div className={'chat' + (peer || showAdmin ? ' open' : '')}>
       <aside>
         <header><b>{me.username}</b><button className="link" onClick={logout}>Sign out</button></header>
         {users.map((u) => (
@@ -127,9 +136,11 @@ export default function Chat({ me, onLogout }) {
           </button>
         ))}
         <button className="link" onClick={loadUsers}>Refresh contacts</button>
+        {me.admin && <button className="link" onClick={openAdmin}>Admin panel</button>}
       </aside>
       <main>
-        {!peer ? <p className="empty">Pick a contact</p> : <>
+        {showAdmin ? <Admin onClose={() => setShowAdmin(false)} onChanged={loadUsers} />
+        : !peer ? <p className="empty">Pick a contact</p> : <>
           <header>
             <button className="link back" onClick={() => { peerRef.current = null; setPeer(null); }}>Back</button>
             <b>{peer.username}</b>

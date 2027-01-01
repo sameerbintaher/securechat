@@ -11,6 +11,7 @@ services:
     environment:
       APP_ORIGIN: https://${DOMAIN}
       SERVER_SECRET: ${SERVER_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       MONGO_URL: mongodb://root:${MONGO_PASSWORD}@mongo:27017/securechat?authSource=admin
     depends_on: [mongo]
   mongo:
