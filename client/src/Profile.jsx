@@ -14,7 +14,7 @@ const SOCIAL = {
 const ICONS = { instagram: '📸', x: '✖️', github: '🐙', linkedin: '💼', youtube: '▶️' };
 const countdown = (n) => n === 0 ? 'Today! 🎉' : n === 1 ? 'Tomorrow 🎈' : `in ${n} days`;
 
-const Tile = ({ icon, label, children }) => <div><i aria-hidden="true">{icon}</i><dt>{label}</dt><dd>{children}</dd></div>;
+const Tile = ({ icon, label, wide, children }) => <div className={wide ? 'wide' : ''}><i aria-hidden="true">{icon}</i><dt>{label}</dt><dd>{children}</dd></div>;
 
 // version changes whenever anyone's profile or presence changes, so the page stays current.
 export default function Profile({ username, version, onClose, onMessage, children }) {
@@ -60,8 +60,8 @@ export default function Profile({ username, version, onClose, onMessage, childre
             <small>{countdown(daysUntilBirthday(p.birthday))}{data.own && p.hideBirthYear && ' · others don’t see the year'}</small></Tile>}
           {p.location && <Tile icon="📍" label="Location">{p.location}</Tile>}
           {p.phone && <Tile icon="📱" label="Phone"><a href={'tel:' + p.phone.replace(/[^\d+]/g, '')}>{p.phone}</a></Tile>}
-          {p.email && <Tile icon="💌" label="Email"><a href={'mailto:' + p.email}>{p.email}</a></Tile>}
-          {p.websites?.map((w) => <Tile key={w} icon="🌐" label="Website"><a href={w} target="_blank" rel="noopener noreferrer">{w.replace(/^https?:\/\//, '')}</a></Tile>)}
+          {p.email && <Tile icon="💌" label="Email" wide><a href={'mailto:' + p.email}>{p.email}</a></Tile>}
+          {p.websites?.map((w) => <Tile key={w} icon="🌐" label="Website" wide><a href={w} target="_blank" rel="noopener noreferrer">{w.replace(/^https?:\/\//, '')}</a></Tile>)}
           {Object.entries(SOCIAL).map(([key, [label, base]]) => p.social?.[key] &&
             <Tile key={key} icon={ICONS[key]} label={label}><a href={base + p.social[key]} target="_blank" rel="noopener noreferrer">{p.social[key]}</a></Tile>)}
         </dl>

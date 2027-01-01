@@ -422,8 +422,9 @@ input[type='file'] { overflow: hidden; clip-path: inset(50%); }
 .view > .face .avatar { animation: pop .6s var(--spring) both, bob 3.2s ease-in-out .6s infinite; }
 .status { animation: pop .5s .15s var(--spring) both; }
 .view dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .55rem; }
-.view dl div { display: grid; justify-items: center; align-content: start; gap: .2rem; padding: .8rem .5rem; border: 0; border-radius: 22px; background: var(--soft); text-align: center; animation: pop .45s var(--spring) both; }
+.view dl div { display: grid; justify-content: stretch; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: .2rem; padding: .8rem .5rem; border: 0; border-radius: 22px; background: var(--soft); text-align: center; animation: pop .45s var(--spring) both; }
 .view dl div:nth-child(2) { animation-delay: .06s; } .view dl div:nth-child(3) { animation-delay: .12s; } .view dl div:nth-child(4) { animation-delay: .18s; } .view dl div:nth-child(n+5) { animation-delay: .24s; }
+.view dl div.wide { grid-column: 1 / -1; }
 .view dl i { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: color-mix(in srgb, var(--tone), transparent 72%); font-style: normal; font-size: 1.3rem; }
 .view dl div:hover i { animation: wiggle .6s; }
 .view dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
@@ -483,3 +484,7 @@ button.choice-row.warn { color: var(--red); }
 .days button { aspect-ratio: 1; padding: 0; border-radius: 50%; font-size: .85rem; }
 .picker button.on { background: #ff5c93; color: #fff; animation: boing .45s var(--spring); }
 @keyframes slide-up { from { transform: translateY(60%); opacity: 0; } }
+/* A box alone on its row fills it. */
+.view dl { display: flex; flex-wrap: wrap; }
+.view dl div { flex: 1 1 140px; min-width: 0; }
+.view dl div.wide { flex-basis: 100%; }
