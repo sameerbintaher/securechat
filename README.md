@@ -47,6 +47,13 @@ Edits, reactions and pins are sent as encrypted messages, so the server cannot r
 - **Link previews** show only the address; nothing is fetched. **Translation** appears only in browsers with a built-in on-device translator.
 - Drafts and timer settings are kept in memory and reset on reload.
 
+## Keep me signed in
+Off by default. Without it, your keys exist only in the page's memory and a reload signs you out. With it on:
+- The browser stores your private keys **encrypted**. The key that opens them is held by the server on your sign-in session, so copying the browser's storage alone is useless.
+- Signing out, turning the switch off, removal by the admin, or the 12-hour session limit destroys that key.
+- Anyone who can open your unlocked device within those 12 hours can read your chats. Do not use it on a shared device.
+- Malicious code running on the site could read the keys. The same is true of any signed-in session.
+
 ## Presence
 Online, idle, device type, typing and upload signals pass through the server, which can see them. They are relayed live and not stored (only "last seen" is). Turning off "Show online status" hides all of them; availability and custom status still show, because you set those on purpose. "Do not disturb" tells others and hides the unread count in your tab title. The app has no push notifications or sounds.
 

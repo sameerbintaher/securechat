@@ -15,6 +15,7 @@ export const User = model('User', new Schema({
 export const Session = model('Session', new Schema({
   tokenHash: { type: String, unique: true },
   username: String,
+  deviceKey: String, // only for "keep me signed in"; it dies with the session
   expiresAt: { type: Date, expires: 0 },
 }));
 

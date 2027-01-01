@@ -51,6 +51,15 @@ export function openIdentity(username, keyBundle, wrapKey) {
   };
 }
 
+// For "keep me signed in": wrap the keys with a fresh random key that is stored somewhere else.
+export function lockIdentity(me) {
+  const key = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
+  const secrets = JSON.stringify({ s: b64(me.signSecret), b: b64(me.boxSecret) });
+  const { nonce, ct } = seal(utf8(secrets), `keys:${me.username}`, key);
+  return { key: b64(key), blob: { username: me.username, nonce: b64(nonce), ct: b64(ct) } };
+}
+export const unlockIdentity = (blob, key) => openIdentity(blob.username, blob, un64(key));
+
 const header = (e) => JSON.stringify([e.v, e.id, e.from, e.to, e.ts]);
 const signedBytes = (e) =>
   utf8(JSON.stringify([e.v, e.id, e.from, e.to, e.ts, e.nonce, e.ct, e.keys.from, e.keys.to]));

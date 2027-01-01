@@ -8,6 +8,7 @@ import { lastSeenText, statusOf, stateOf, watchIdle, device, ACTIVITY } from './
 import StatusPicker from './StatusPicker.jsx';
 import { Icon, Avatar, ThemeButton, Sheet } from './ui.jsx';
 import Buddy from './Buddy.jsx';
+import { remember, forget, isRemembered, clearRemembered } from './remember.js';
 import Conversation, { read, receiptsOn } from './Conversation.jsx';
 import Saved from './Saved.jsx';
 
@@ -32,6 +33,7 @@ export default function Chat({ me, onLogout }) {
   const [doing, setDoing] = useState({}); // who is typing or uploading to you right now
   const [devices, setDevices] = useState([]);
   const [mood, setMood] = useState(false);
+  const [kept, setKept] = useState(isRemembered);
   // A QR code or shared link opens that profile once you have signed in.
   const linked = useRef(new URLSearchParams(location.search).get('user'));
   const searchBox = useRef(null);
@@ -127,7 +129,15 @@ export default function Chat({ me, onLogout }) {
     setUnread(({ [u.username]: _, ...rest }) => rest);
   }
 
+  async function keepSignedIn(on) {
+    try {
+      await (on ? remember(me) : forget());
+      setKept(on);
+    } catch { setStatus('Could not change that. Sign in again and retry.'); }
+  }
+
   async function logout() {
+    clearRemembered(); // first, so signing out works even when offline
     await api('/logout', { method: 'POST' }).catch(() => {});
     onLogout();
   }
@@ -210,6 +220,8 @@ export default function Chat({ me, onLogout }) {
               <button className="setting" onClick={openSaved}><span>⭐ Saved messages</span><Icon name="star" /></button>
               <label className="setting"><span>👀 Read receipts<small>Let others see when you have read their messages</small></span>
                 <input type="checkbox" checked={receipts} onChange={(e) => { localStorage.setItem('receipts', e.target.checked ? 'on' : 'off'); setReceipts(e.target.checked); }} /></label>
+              <label className="setting"><span>🔑 Keep me signed in<small>Only on your own device. Lasts until 12 hours after you signed in.</small></span>
+                <input type="checkbox" checked={kept} onChange={(e) => keepSignedIn(e.target.checked)} /></label>
               <div className="setting"><span>🌗 Light or dark</span><ThemeButton className="tool sun" /></div>
               <button className="wide" onClick={logout}>Sign out</button>
             </div>}

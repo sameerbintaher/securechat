@@ -488,3 +488,8 @@ button.choice-row.warn { color: var(--red); }
 .view dl { display: flex; flex-wrap: wrap; }
 .view dl div { flex: 1 1 140px; min-width: 0; }
 .view dl div.wide { flex-basis: 100%; }
+
+/* Keep me signed in */
+.keep { display: flex; gap: .7rem; align-items: flex-start; padding: .2rem .6rem; text-align: left; font-size: .9rem; font-weight: 700; cursor: pointer; }
+.keep input { width: 20px; height: 20px; flex: none; margin: .1rem 0 0; accent-color: #3f8cff; }
+.keep small { display: block; color: var(--muted); font-size: .75rem; font-weight: 500; line-height: 1.4; }

@@ -125,6 +125,23 @@ export async function createServer({ origin, secret, production = false, staticD
     res.clearCookie(cookieName, cookieOptions).json({ ok: true });
   });
 
+  // The key that unlocks what a remembered browser has stored. The server never receives the stored part.
+  api.put('/remember', auth, async (req, res) => {
+    const { key } = z.strictObject({ key: b64(32) }).parse(req.body);
+    await Session.updateOne({ _id: req.session._id }, { deviceKey: key });
+    res.json({ ok: true });
+  });
+
+  api.delete('/remember', auth, async (req, res) => {
+    await Session.updateOne({ _id: req.session._id }, { $unset: { deviceKey: 1 } });
+    res.json({ ok: true });
+  });
+
+  api.get('/resume', auth, (req, res) => {
+    if (!req.session.deviceKey) return res.status(404).json({ error: 'not remembered' });
+    res.json({ key: req.session.deviceKey, admin: isAdmin(req.user) });
+  });
+
   api.get('/users', auth, async (req, res) => {
     const users = await User.find({ username: { $ne: req.user } }).sort({ username: 1 }).limit(200).lean();
     res.json(users.map((u) => ({ ...card(io, u), signPublic: u.signPublic, boxPublic: u.boxPublic })));

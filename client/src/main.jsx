@@ -7,6 +7,7 @@ import './style.css';
 import './fx.js';
 import Buddy, { Sky } from './Buddy.jsx';
 import { ThemeButton } from './ui.jsx';
+import { remember, resume, forget, isRemembered, clearRemembered } from './remember.js';
 
 function Login({ onLogin }) {
   const [register, setRegister] = useState(false);
@@ -14,6 +15,7 @@ function Login({ onLogin }) {
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState(0);
   const [shy, setShy] = useState(false);
+  const [keep, setKeep] = useState(false);
 
   async function submit(ev) {
     ev.preventDefault();
@@ -23,6 +25,12 @@ function Login({ onLogin }) {
     if (register && f.password.length < 12) return setError('Use at least 12 characters.');
     if (register && f.password !== f.confirm) return setError('Passwords do not match.');
     setBusy(true);
+    // Whatever was remembered here before belongs to an earlier sign-in.
+    clearRemembered();
+    const enter = async (me) => {
+      if (keep) await remember(me).catch(() => {}); // signing in still works if this browser cannot store anything
+      onLogin(me);
+    };
     await new Promise((r) => setTimeout(r, 30)); // let the spinner paint before the slow key derivation
     try {
       await C.ready();
@@ -32,12 +40,12 @@ function Login({ onLogin }) {
         const { identity, keyBundle } = C.createIdentity(username, wrapKey);
         const { admin } = await api('/register', { body: { username, invite: f.invite.trim(), salt, authKey, keyBundle,
           signPublic: identity.signPublic, boxPublic: identity.boxPublic } });
-        onLogin({ ...identity, admin });
+        await enter({ ...identity, admin });
       } else {
         const { salt } = await api('/salt?username=' + encodeURIComponent(username));
         const { authKey, wrapKey } = C.deriveFromPassword(f.password, salt);
         const { keyBundle, admin } = await api('/login', { body: { username, authKey } });
-        onLogin({ ...C.openIdentity(username, keyBundle, wrapKey), admin });
+        await enter({ ...C.openIdentity(username, keyBundle, wrapKey), admin });
       }
     } catch (e) {
       setError(e.message);
@@ -60,6 +68,8 @@ function Login({ onLogin }) {
         <input name="invite" placeholder="Invite code" autoComplete="off" required />
         <p className="note">There is no password reset. If you lose it, your messages are gone.</p>
       </>}
+      <label className="keep"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+        <span>Keep me signed in<small>For 12 hours. Only on your own device: anyone who can open it can read your chats.</small></span></label>
       {error && <p className="error">{error}</p>}
       <button disabled={busy}>{busy ? 'Working…' : register ? 'Create account' : 'Sign in'}</button>
       <button type="button" className="link" onClick={() => { setRegister(!register); setError(''); }}>
@@ -71,9 +81,14 @@ function Login({ onLogin }) {
 
 function App() {
   const [me, setMe] = useState(null);
-  // Keys live only in memory: closing or reloading the tab means signing in again.
-  useEffect(() => { C.ready(); }, []);
-  return me ? <Chat me={me} onLogout={() => location.reload()} /> : <Login onLogin={setMe} />;
+  const [resuming, setResuming] = useState(isRemembered);
+  // Keys live in memory. Unless "keep me signed in" is on, closing or reloading the tab means signing in again.
+  useEffect(() => {
+    C.ready();
+    if (resuming) resume().then(setMe).catch(() => {}).finally(() => setResuming(false));
+  }, []);
+  if (resuming) return <div className="welcome"><div className="login"><Buddy happy /><p className="note">Opening your chats…</p></div></div>;
+  return me ? <Chat me={me} onLogout={async () => { await forget(); location.reload(); }} /> : <Login onLogin={setMe} />;
 }
 
 createRoot(document.getElementById('root')).render(<App />);

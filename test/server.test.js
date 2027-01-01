@@ -232,6 +232,26 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     for (const s of [watcher, phone, laptop]) s.close();
   });
 
+  await t.test('keep me signed in: key lives on the session and dies with it', async () => {
+    const dee = await register('dee', (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+    const send = (method, path, cookie, body) => fetch(base + '/api' + path, { method,
+      headers: { origin, ...(cookie && { cookie }), 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    assert.equal((await send('GET', '/resume', dee.cookie)).status, 404);
+    const { key, blob } = C.lockIdentity(dee.identity);
+    assert.ok(!JSON.stringify(blob).includes(Buffer.from(dee.identity.boxSecret).toString('base64')), 'stored part holds no plain key');
+    assert.equal((await send('PUT', '/remember', undefined, { key })).status, 401);
+    assert.equal((await send('PUT', '/remember', dee.cookie, { key: 'short' })).status, 400);
+    assert.equal((await send('PUT', '/remember', dee.cookie, { key })).status, 200);
+    const back = await (await send('GET', '/resume', dee.cookie)).json();
+    assert.deepEqual(C.unlockIdentity(blob, back.key).boxSecret, dee.identity.boxSecret);
+    assert.throws(() => C.unlockIdentity(blob, C.lockIdentity(dee.identity).key));
+    assert.equal((await send('DELETE', '/remember', dee.cookie)).status, 200);
+    assert.equal((await send('GET', '/resume', dee.cookie)).status, 404);
+    await send('PUT', '/remember', dee.cookie, { key });
+    await send('POST', '/logout', dee.cookie, {});
+    assert.equal((await send('GET', '/resume', dee.cookie)).status, 401, 'signing out destroys the key');
+  });
+
   await t.test('message actions: delete, status, star, schedule, disappear, view once, report', async () => {
     const join = async (name) => {
       const p = await register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
