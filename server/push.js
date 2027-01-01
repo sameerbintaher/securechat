@@ -40,14 +40,14 @@ export function createPush({ secret, origin, send = sendNotification }) {
     });
   }
 
-  async function notify(io, to, from) {
+  async function notify(io, to, from, kind) {
     try {
       const [recipient, sender] = await Promise.all([to, from].map((username) => User.findOne({ username }).lean()));
       if (!recipient || recipient.availability === 'dnd') return;
       // A device with the app open and in use plays its own sound instead.
       const busy = new Set([...io.sockets.adapter.rooms.get(`user:${to}`) || []]
         .map((id) => io.sockets.sockets.get(id)).filter((s) => s && !s.data.idle).map((s) => s.data.push));
-      const payload = JSON.stringify({ from: sender?.profile?.displayName || from, tag: from });
+      const payload = JSON.stringify({ from: sender?.profile?.displayName || from, tag: from, kind });
       for (const s of await PushSub.find({ username: to }).lean()) {
         if (busy.has(s.endpoint)) continue;
         send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { vapidDetails, TTL: 86_400, urgency: 'high', timeout: 10_000 })

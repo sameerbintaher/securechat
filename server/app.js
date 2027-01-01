@@ -7,10 +7,11 @@ import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import sodium from 'libsodium-wrappers-sumo';
-import { User, Session, Invite, Message, File, Photo, Report, PushSub } from './models.js';
+import { User, Session, Invite, Message, File, Photo, Report, PushSub, Friendship, Migration } from './models.js';
 import { profileRoutes, card } from './profiles.js';
 import { presenceSocket } from './presence.js';
 import { createPush } from './push.js';
+import { friendRoutes, friendNames, areFriends, befriend, migrateFriends } from './friends.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
 import { messageRoutes, messageSocket, deliverDue, TIMERS } from './messages.js';
 import { createInvite, removeAccount } from './accounts.js';
@@ -106,6 +107,11 @@ export async function createServer({ origin, secret, production = false, staticD
     try {
       const authSalt = crypto.randomBytes(16);
       const user = await User.create({ ...fields, authSalt, authHash: await hashAuth(authKey, authSalt) });
+      // Only the admin creates invites, so a new member starts out as the admin's friend.
+      if (adminUsername && user.username !== adminUsername && await User.exists({ username: adminUsername })) {
+        await befriend(adminUsername, user.username);
+        io.to(`user:${adminUsername}`).emit('friends');
+      }
       await startSession(res, user);
     } catch (err) {
       await Invite.updateOne({ _id: claimed._id }, { used: false });
@@ -146,7 +152,7 @@ export async function createServer({ origin, secret, production = false, staticD
   });
 
   api.get('/users', auth, async (req, res) => {
-    const users = await User.find({ username: { $ne: req.user } }).sort({ username: 1 }).limit(200).lean();
+    const users = await User.find({ username: { $in: await friendNames(req.user) } }).sort({ username: 1 }).limit(200).lean();
     res.json(users.map((u) => ({ ...card(io, u), signPublic: u.signPublic, boxPublic: u.boxPublic })));
   });
 
@@ -164,19 +170,22 @@ export async function createServer({ origin, secret, production = false, staticD
   api.delete('/admin/users/:username', auth, adminOnly, async (req, res) => {
     const name = username.parse(req.params.username);
     if (name === req.user) return res.status(400).json({ error: 'you cannot remove yourself' });
+    const friends = await friendNames(name);
     if (!await removeAccount(name)) return res.status(404).json({ error: 'no such user' });
     io.in(`user:${name}`).disconnectSockets(true);
+    if (friends.length) io.to(friends.map((n) => `user:${n}`)).emit('friends');
     res.json({ ok: true });
   });
 
   const push = createPush({ secret, origin, send: pushSend });
   push.routes(api, { auth });
-  messageRoutes(api, { auth, adminOnly });
+  friendRoutes(api, { auth, getIo: () => io, notify: push.notify });
+  messageRoutes(api, { auth, adminOnly, getIo: () => io });
 
   api.post('/files', auth, express.raw({ type: 'application/octet-stream', limit: MAX_FILE + 64 }), async (req, res) => {
     const recipient = username.parse(req.query.to);
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'empty file' });
-    if (!await User.exists({ username: recipient })) return res.status(404).json({ error: 'no such user' });
+    if (!await areFriends(req.user, recipient)) return res.status(404).json({ error: 'no such user' });
     const size = req.body.length;
     const ok = await User.findOneAndUpdate(
       { username: req.user, storageUsed: { $lte: QUOTA - size } }, { $inc: { storageUsed: size } });
@@ -228,6 +237,7 @@ export async function createServer({ origin, secret, production = false, staticD
   due.unref();
   server.on('close', () => clearInterval(due));
 
-  await Promise.all([User, Session, Invite, Message, File, Photo, Report, PushSub].map((m) => m.init()));
+  await Promise.all([User, Session, Invite, Message, File, Photo, Report, PushSub, Friendship, Migration].map((m) => m.init()));
+  await migrateFriends(adminUsername);
   return { app, server, io };
 }

@@ -6,7 +6,7 @@ self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data.json(); } catch { /* show the plain notice */ }
   e.waitUntil(self.registration.showNotification('SecureChat', {
-    body: data.from ? `New message from ${data.from}` : 'New message',
+    body: data.kind === 'request' ? `${data.from} sent you a friend request` : data.from ? `New message from ${data.from}` : 'New message',
     icon: '/icon-192.png', tag: data.tag, renotify: !!data.tag,
   }));
 });

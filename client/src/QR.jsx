@@ -21,7 +21,7 @@ export default function QR({ username, onClose }) {
           <rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" />
           <path d={path} fill="#111" />
         </svg>
-        <p className="note">Members can scan this to open your profile after signing in. It is not an invite.</p>
+        <p className="note">Members can scan this after signing in to add you as a friend. It is not an invite.</p>
         <code>{link}</code>
         <div className="actions">
           <button className="glass" onClick={onClose}>Close</button>

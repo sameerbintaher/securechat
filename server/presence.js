@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { User, Session } from './models.js';
 import { presence } from './profiles.js';
+import { areFriends, circle } from './friends.js';
 
 const Activity = z.strictObject({ to: z.string().regex(/^[a-z0-9_]{3,24}$/), kind: z.enum(['typing', 'uploading', 'none']) });
 
@@ -24,7 +25,7 @@ export function presenceSocket(io, socket) {
       // Your own devices see each other even when you hide your status from everyone else.
       io.to(`user:${me}`).emit('devices', socketsOf(io, me).map((s) => ({ id: s.id, device: s.data.device, idle: s.data.idle })));
       const u = await User.findOneAndUpdate({ username: me }, changes, { returnDocument: 'after' }).lean();
-      if (u) io.emit('presence', { username: me, ...presence(io, u) });
+      if (u) io.to(await circle(me)).emit('presence', { username: me, ...presence(io, u) });
     } catch { /* the server is shutting down */ }
   };
 
@@ -50,7 +51,7 @@ export function presenceSocket(io, socket) {
   on('activity', async (raw) => {
     const { to, kind } = Activity.parse(raw);
     const u = await User.findOne({ username: me }).lean();
-    if (to !== me && u && u.profile?.showPresence !== false) io.to(`user:${to}`).emit('activity', { from: me, kind });
+    if (to !== me && u && u.profile?.showPresence !== false && await areFriends(me, to)) io.to(`user:${to}`).emit('activity', { from: me, kind });
   });
 
   announce();

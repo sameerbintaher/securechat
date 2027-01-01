@@ -5,8 +5,9 @@ import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import * as C from '../shared/crypto.js';
 import { createServer } from '../server/app.js';
-import { Invite, Message, Photo, User } from '../server/models.js';
+import { Invite, Message, Photo, User, Friendship, Migration } from '../server/models.js';
 import { sha256 } from '../server/security.js';
+import { befriend, migrateFriends } from '../server/friends.js';
 
 const url = process.env.TEST_MONGO_URL;
 const origin = 'http://app.test';
@@ -44,6 +45,9 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
   const alice = await register('alice', 'i1');
   const bob = await register('bob', 'i2');
   const eve = await register('eve', 'i3');
+  await befriend('alice', 'bob');
+  await befriend('alice', 'eve');
+  await befriend('bob', 'eve');
 
   await t.test('invites are single use', async () => {
     assert.equal((await register('mallory', 'i1')).res.status, 403);
@@ -124,6 +128,7 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     const { code } = await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json();
     const dave = await register('dave', code);
     assert.equal(dave.res.status, 200);
+    await befriend('dave', 'eve');
     const socket = await connect(dave.cookie);
     assert.deepEqual(await socket.emitWithAck('send', C.encryptMessage(dave.identity, eve.identity, { text: 'x' })), { ok: true });
     const listed = await (await call('/admin/users', { cookie: bob.cookie })).json();
@@ -192,6 +197,7 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
   await t.test('presence: idle, devices, typing, availability and timed status', async () => {
     const join2 = async (name) => register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
     const kim = await join2('kim'), lee = await join2('lee');
+    await befriend('kim', 'lee');
     const join = (who, device) => new Promise((resolve, reject) => {
       const s = io(base, { transports: ['websocket'], extraHeaders: { origin, cookie: who.cookie }, auth: { device } });
       s.once('connect', () => resolve(s)).once('connect_error', reject);
@@ -260,6 +266,7 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
   await t.test('push: only real push services, no content, quiet when in use or on do not disturb', async () => {
     const join = async (name) => register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
     const pam = await join('pam'), raj = await join('raj');
+    await befriend('pam', 'raj');
     const send = (method, path, cookie, body) => fetch(base + '/api' + path, { method,
       headers: { origin, cookie, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     const keys = { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) };
@@ -293,6 +300,110 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     await User.updateOne({ username: 'raj' }, { availability: 'dnd' });
     assert.deepEqual(await say({}), []);
     from.close(); at.close();
+  });
+
+  await t.test('friends: strangers see nothing until a request is accepted', async () => {
+    const join = async (name) => register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+    const uma = await join('uma'), vic = await join('vic');
+    const send = (method, path, who, body) => fetch(base + '/api' + path, { method,
+      headers: { origin, cookie: who.cookie, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    const names = async (who) => (await (await send('GET', '/users', who)).json()).map((u) => u.username);
+    const pending = async (who) => (await (await send('GET', '/friends', who)).json()).incoming.map((u) => u.username);
+    assert.deepEqual(await names(uma), ['bob'], 'a new member sees only the admin');
+    assert.ok((await names(bob)).includes('uma'));
+
+    const socketFor = (who) => new Promise((resolve, reject) => {
+      const s = io(base, { transports: ['websocket'], extraHeaders: { origin, cookie: who.cookie } });
+      s.once('connect', () => resolve(s)).once('connect_error', reject);
+    });
+    const u = await socketFor(uma);
+    const heard = [];
+    u.onAny((event, x) => (x?.username === 'vic' || x?.from === 'vic') && heard.push(event));
+    const v = await socketFor(vic);
+    const say = (socket, from, to) => socket.timeout(3000).emitWithAck('send', C.encryptMessage(from.identity, to.identity, { text: 'hi' }));
+    const upload = () => send('POST', '/files?to=vic', uma);
+    v.emit('activity', { to: 'uma', kind: 'typing' });
+    assert.equal((await send('PUT', '/status', vic, { availability: 'busy' })).status, 200);
+    assert.equal((await send('GET', '/profile/vic', uma)).status, 404);
+    assert.equal((await send('GET', '/photo/vic/avatar', uma)).status, 404);
+    assert.deepEqual(await say(u, uma, vic), { error: 'you are not friends' });
+    assert.equal((await call('/files?to=vic', { cookie: uma.cookie, raw: Buffer.from([1]) })).status, 404);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(heard, [], 'a stranger hears nothing about them');
+
+    // Asking for a real name and a made-up one look the same.
+    const real = await send('POST', '/friends/request', uma, { username: 'vic' });
+    const fake = await send('POST', '/friends/request', uma, { username: 'nobody_here' });
+    assert.deepEqual([real.status, await real.json()], [fake.status, await fake.json()]);
+    assert.deepEqual(await pending(vic), ['uma']);
+    assert.equal((await send('GET', '/profile/vic', uma)).status, 404, 'asking shows nothing');
+    assert.equal((await send('POST', '/friends/accept', uma, { username: 'vic' })).status, 404, 'cannot accept your own request');
+    assert.equal((await send('POST', '/friends/accept', vic, { username: 'uma' })).status, 200);
+    assert.deepEqual(await names(uma), ['bob', 'vic']);
+    assert.equal((await send('GET', '/profile/vic', uma)).status, 200);
+    assert.deepEqual(await say(u, uma, vic), { ok: true });
+
+    await send('POST', '/friends/block', vic, { username: 'uma' });
+    assert.deepEqual(await names(uma), ['bob']);
+    assert.deepEqual(await say(u, uma, vic), { error: 'you are not friends' });
+    await send('DELETE', '/friends/vic', uma);
+    await send('POST', '/friends/request', uma, { username: 'vic' });
+    assert.deepEqual(await pending(vic), [], 'a blocked person cannot clear the block or ask again');
+    await send('DELETE', '/friends/block/vic', uma);
+    assert.deepEqual((await (await send('GET', '/friends', vic)).json()).blocked, ['uma'], 'only the blocker unblocks');
+    await send('DELETE', '/friends/block/uma', vic);
+    await send('POST', '/friends/request', uma, { username: 'vic' });
+    await send('POST', '/friends/request', vic, { username: 'uma' });
+    assert.deepEqual(await names(uma), ['bob', 'vic'], 'asking each other is a yes');
+    await send('DELETE', '/friends/vic', uma);
+    assert.deepEqual(await names(vic), ['bob']);
+    u.close(); v.close();
+  });
+
+  await t.test('old accounts: people who had chatted stay friends, and everyone keeps the admin', async () => {
+    await Friendship.deleteMany({});
+    await Migration.deleteMany({});
+    await Message.create({ id: 'old-message-1', from: 'alice', to: 'eve', ts: 1 });
+    await migrateFriends('bob');
+    const state = async (a, b) => !!await Friendship.exists({ pair: [a, b].sort().join('|'), state: 'friends' });
+    assert.deepEqual([await state('alice', 'eve'), await state('bob', 'uma'), await state('uma', 'eve')], [true, true, false], 'strangers who never chatted stay apart');
+    assert.equal(await state('uma', 'vic'), true, 'they had chatted');
+    await Friendship.deleteMany({});
+    await migrateFriends('bob');
+    assert.equal(await Friendship.countDocuments(), 0, 'runs only once');
+    await befriend('alice', 'bob');
+    await befriend('alice', 'eve');
+    await befriend('bob', 'eve');
+    await befriend('fay', 'gil');
+  });
+
+  await t.test('clearing a chat removes it for both and leaves other chats alone', async () => {
+    const join = async (name) => register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+    const ann = await join('ann'), ben = await join('ben');
+    await befriend('ann', 'ben');
+    const wipe = (who, peer) => fetch(`${base}/api/messages/${peer}`, { method: 'DELETE', headers: { origin, cookie: who.cookie } });
+    const socketFor = (who) => new Promise((resolve, reject) => {
+      const s = io(base, { transports: ['websocket'], extraHeaders: { origin, cookie: who.cookie } });
+      s.once('connect', () => resolve(s)).once('connect_error', reject);
+    });
+    const a = await socketFor(ann), b = await socketFor(ben);
+    const say = async (s, from, to, meta = {}, ts) => assert.deepEqual(await s.timeout(3000).emitWithAck('send', C.encryptMessage(from.identity, to.identity, { text: 'x' }, ts), meta), { ok: true });
+    await say(a, ann, ben);
+    await say(b, ben, ann);
+    await say(b, ben, ann, { later: true }, Date.now() + 3_600_000);
+    await say(a, ann, bob);
+    const mineBefore = (await User.findOne({ username: 'ann' })).storageUsed;
+    const { fileId } = await (await call('/files?to=ben', { cookie: ann.cookie, raw: Buffer.alloc(50) })).json();
+
+    assert.equal((await wipe(eve, 'ann')).status, 404, 'a stranger cannot clear anything');
+    const told = new Promise((r) => b.once('cleared', r));
+    assert.equal((await wipe(ann, 'ben')).status, 200);
+    assert.deepEqual(await told, { peer: 'ann' });
+    assert.equal(await Message.countDocuments({ $or: [{ from: 'ann', to: 'ben' }, { from: 'ben', to: 'ann' }] }), 0);
+    assert.equal((await call('/files/' + fileId, { cookie: ben.cookie })).status, 404);
+    assert.equal((await User.findOne({ username: 'ann' })).storageUsed, mineBefore, 'storage is given back');
+    assert.equal(await Message.countDocuments({ from: 'ann', to: 'bob' }), 1);
+    a.close(); b.close();
   });
 
   await t.test('message actions: delete, status, star, schedule, disappear, view once, report', async () => {

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as C from '../../shared/crypto.js';
 import { buildThread, isControl } from '../../shared/thread.js';
 import { api } from './api.js';
-import { Icon, Avatar } from './ui.jsx';
+import { Icon, Avatar, Sheet } from './ui.jsx';
 import { lastSeenText, stateOf, statusOf, ACTIVITY } from './presence.js';
 import Rich from './Rich.jsx';
 import { burst } from './fx.js';
@@ -69,6 +69,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   const list = useRef(null);
   const [opened, setOpened] = useState(() => new Set(openedList(me.username)));
   const [full, setFull] = useState(null); // picture shown full screen
+  const [clearing, setClearing] = useState(false);
   const input = useRef(null);
   const changed = keyChanged(me.username, peer);
   const told = useRef({ kind: 'none', at: 0 });
@@ -122,14 +123,21 @@ export default function Conversation({ me, peer, users, socket, memory, activity
       setScheduled((l) => l.filter((x) => !ids.includes(x.id)));
     };
     const onStatus = ({ ids, ...change }) => setEvents((old) => new Map([...old].map(([id, e]) => [id, ids.includes(id) ? { ...e, ...change } : e])));
+    // Either of you cleared the chat: forget everything this screen is holding.
+    const onCleared = ({ peer: who }) => {
+      if (who !== peer.username) return;
+      setEvents(new Map()); setScheduled([]); setTranslated({}); setReplyTo(null); setEditing(null); setForwarding(null);
+      setReporting(null); setViewing(null); setFull(null); setMenu(null); setSelected(null); setUndo(null); setDraft('');
+      setStatus('This chat was cleared');
+    };
     const reload = () => { loadHistory().catch(fail); loadScheduled(); };
     const onVisible = () => { if (document.visibilityState === 'visible') reload(); };
-    socket.on('message', onMessage).on('deleted', onDeleted).on('status', onStatus).on('connect', reload);
+    socket.on('message', onMessage).on('deleted', onDeleted).on('status', onStatus).on('cleared', onCleared).on('connect', reload);
     document.addEventListener('visibilitychange', onVisible);
     reload();
     const clockTick = setInterval(() => setTick((n) => n + 1), 5000); // lets disappearing messages vanish
     return () => {
-      socket.off('message', onMessage).off('deleted', onDeleted).off('status', onStatus).off('connect', reload);
+      socket.off('message', onMessage).off('deleted', onDeleted).off('status', onStatus).off('cleared', onCleared).off('connect', reload);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(clockTick);
     };
@@ -234,6 +242,11 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   const react = (m, emoji) => (m.reactions[me.username] !== emoji && burst(document.getElementById('m-' + m.id)?.querySelector('.body'), [emoji]), post({ type: 'react', target: m.id, emoji: m.reactions[me.username] === emoji ? '' : emoji }).catch(fail));
   const copy = (words) => navigator.clipboard.writeText(words).then(() => setStatus('Copied'), () => setStatus('Could not copy'));
 
+  async function clearChat() {
+    setClearing(false);
+    try { await api('/messages/' + peer.username, { method: 'DELETE' }); } catch (e) { setStatus('Not cleared: ' + e.message); }
+  }
+
   async function forward(to) {
     const chosen = forwarding.map(find).filter((m) => m && !m.body.once);
     setForwarding(null);
@@ -325,6 +338,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
           <span className="face"><Avatar name={peer.username} v={peer.avatar} />{peer.online && <span className={'live ' + stateOf(peer)} />}</span>
           <span className="title"><b>{name}</b><small className={activity ? 'doing' : ''} title={statusOf(peer)}><Icon name="lock" />{ACTIVITY[activity] || lastSeenText(peer) || 'Encrypted'}</small></span>
         </button>
+        <button className="tool" onClick={() => setClearing(true)} title="Clear chat" aria-label="Clear chat"><Icon name="trash" /></button>
         <button className={'tool' + (showNumber ? ' on' : '')} onClick={() => setShowNumber(!showNumber)} title="Safety number" aria-label="Safety number"><Icon name="shield" /></button>
       </>}
     </header>
@@ -481,6 +495,13 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         <div className="actions"><button type="button" className="glass" onClick={() => setReporting(null)}>Cancel</button><button className="danger">Send report</button></div>
       </form>
     </div>}
+
+    {clearing && <Sheet label="Clear chat" onClose={() => setClearing(false)}>
+      <h3>Clear this chat for both of you?</h3>
+      <p className="note">Every message, photo and file between you and {name} is deleted from the server and from both screens. It cannot be undone.</p>
+      <div className="actions"><button type="button" className="glass" onClick={() => setClearing(false)}>Cancel</button>
+        <button type="button" className="danger" onClick={clearChat}>Clear for both</button></div>
+    </Sheet>}
 
     {full && <Viewer file={full} onClose={() => setFull(null)} onError={setStatus} />}
 

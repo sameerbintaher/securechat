@@ -35,6 +35,14 @@ const message = new Schema({
 message.index({ from: 1, to: 1, ts: -1 });
 export const Message = model('Message', message);
 
+export const Friendship = model('Friendship', new Schema({
+  pair: { type: String, unique: true }, a: { type: String, index: true }, b: { type: String, index: true },
+  state: String, by: String, blockedBy: [String], // state: pending (by = who asked), friends or blocked
+}));
+
+// One-time data changes that have already run.
+export const Migration = model('Migration', new Schema({ name: { type: String, unique: true } }));
+
 export const PushSub = model('PushSub', new Schema({
   endpoint: { type: String, unique: true }, username: { type: String, index: true }, p256dh: String, auth: String,
 }, { timestamps: true }));

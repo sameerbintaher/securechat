@@ -13,11 +13,15 @@ import NotifySettings from './NotifySettings.jsx';
 import { remember, forget, isRemembered, clearRemembered } from './remember.js';
 import Conversation, { read, receiptsOn } from './Conversation.jsx';
 import Saved from './Saved.jsx';
+import { AddFriend, Requests, Blocked } from './Friends.jsx';
 
 const MOODS = { available: ['😊', 'Available'], busy: ['⏳', 'Busy'], away: ['🌙', 'Away'], dnd: ['🤫', 'Do not disturb'] };
 
 export default function Chat({ me, onLogout }) {
   const [users, setUsers] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [friends, setFriends] = useState({ incoming: [], blocked: [] });
+  const [adding, setAdding] = useState(null); // the username to start with, while the sheet is open
   const [peer, setPeer] = useState(null);
   const [status, setStatus] = useState('');
   const [withNumber, setWithNumber] = useState(false);
@@ -48,11 +52,16 @@ export default function Chat({ me, onLogout }) {
   usersRef.current = users;
 
   const loadMine = () => api('/profile/' + me.username).then(setMine).catch(() => {});
-  const loadUsers = () => api('/users').then(setUsers).catch((e) => setStatus(e.message));
+  const loadUsers = () => {
+    api('/friends').then(setFriends).catch(() => {});
+    return api('/users').then((list) => { setUsers(list); setLoaded(true); }).catch((e) => setStatus(e.message));
+  };
   useEffect(() => {
     loadUsers();
     loadMine();
-    if (/^[a-z0-9_]{3,24}$/.test(linked.current || '')) setViewing(linked.current);
+    const who = linked.current || '';
+    // A friend's link opens their profile; anyone else's offers to add them.
+    if (/^[a-z0-9_]{3,24}$/.test(who)) api('/profile/' + who).then(() => setViewing(who), () => setAdding(who));
     const s = io({ transports: ['websocket'], auth: (send) => send({ device: device(), push: pushEndpoint() }) });
     syncPush(me.username).then(() => s.emit('push', pushEndpoint()));
     socket.current = s;
@@ -91,6 +100,11 @@ export default function Chat({ me, onLogout }) {
       setUsers((list) => list.map((u) => u.username === username ? { ...u, ...change } : u));
       if (username !== me.username) setVersion((v) => v + 1);
     });
+    s.on('cleared', ({ peer: who }) => {
+      delete memory.current.drafts[who];
+      setUnread(({ [who]: _, ...rest }) => rest);
+    });
+    s.on('friends', () => { loadUsers(); setVersion((v) => v + 1); });
     s.on('profile', ({ username }) => {
       loadUsers();
       if (username === me.username) loadMine();
@@ -158,12 +172,14 @@ export default function Chat({ me, onLogout }) {
   // The list carries names, pictures and presence; the open chat reads them from there.
   const current = (peer && users.find((u) => u.username === peer.username)) || peer;
   const nameOf = (u) => u.displayName || u.username;
-  function startSearch() {
-    close();
-    setSearching(true);
-    setOnlyUnread(false);
-    setTimeout(() => searchBox.current?.focus(), 50);
-  }
+
+  // If a friendship ends while their chat or profile is open, leave it.
+  useEffect(() => {
+    if (!loaded) return;
+    const gone = (name) => name && name !== me.username && !users.some((u) => u.username === name);
+    if (gone(peer?.username) || gone(viewing)) close();
+    setUnread((u) => Object.fromEntries(Object.entries(u).filter(([name]) => !gone(name))));
+  }, [users]);
 
   const unreadPeople = Object.keys(unread).length;
   const quiet = mine.availability === 'dnd';
@@ -179,7 +195,7 @@ export default function Chat({ me, onLogout }) {
       <aside>
         <header>
           <button className="plain" onClick={openMe} aria-label="Your profile"><Avatar name={me.username} v={mine.avatar} /></button>
-          <button className={'tool' + (searching ? ' on' : '')} onClick={() => { setSearching(!searching); setSearch(''); }} aria-label="Search"><Icon name="search" /></button>
+          <button className={'tool' + (searching ? ' on' : '')} onClick={() => { setSearching(!searching); setSearch(''); setOnlyUnread(false); }} aria-label="Search"><Icon name="search" /></button>
           <h1>Chat</h1>
           <button className="tool" onClick={loadUsers} title="Refresh contacts" aria-label="Refresh contacts"><Icon name="refresh" /></button>
           {me.admin ? <button className="tool sun" onClick={openAdmin} title="Admin panel" aria-label="Admin panel"><Icon name="addUser" /></button>
@@ -193,6 +209,7 @@ export default function Chat({ me, onLogout }) {
           <button className={onlyUnread ? 'on' : ''} onClick={() => setOnlyUnread(true)}>Unread{unreadPeople > 0 && ` · ${unreadPeople}`}</button>
         </div>
         <div className="contacts">
+          <Requests list={friends.incoming} onChange={loadUsers} />
           {shown.map((u) => {
             const n = unread[u.username];
             return <div key={u.username} className={'item' + (peer?.username === u.username ? ' active' : '') + (n ? ' unread' : '')}>
@@ -204,11 +221,12 @@ export default function Chat({ me, onLogout }) {
               <button className="tool faint" onClick={() => select(u, true)} title="Safety number" aria-label={`Safety number with ${u.username}`}><Icon name="shield" /></button>
             </div>;
           })}
-          {!shown.length && <p className="hint"><Buddy />{onlyUnread ? 'You are all caught up 🎉' : users.length ? 'No match' : 'No friends here yet'}</p>}
+          {!shown.length && <p className="hint"><Buddy />{onlyUnread ? 'You are all caught up 🎉' : users.length ? 'No match' : 'No friends yet. Tap + to add one.'}</p>}
         </div>
-        <button className="fab" onClick={startSearch} aria-label="New chat"><Icon name="compose" /></button>
+        <button className="fab" onClick={() => setAdding('')} aria-label="Add friend"><Icon name="addUser" /></button>
+        {adding !== null && <AddFriend me={me.username} start={adding} friends={users} onClose={() => setAdding(null)} onChange={loadUsers} />}
         <nav>
-          <button className={viewing || showAdmin ? '' : 'on'} onClick={close} aria-label="Chats"><Icon name="bubble" />{unreadPeople > 0 && <span className="pip" />}</button>
+          <button className={viewing || showAdmin ? '' : 'on'} onClick={close} aria-label="Chats"><Icon name="bubble" />{(unreadPeople > 0 || friends.incoming.length > 0) && <span className="pip" />}</button>
           {me.admin && <button className={showAdmin ? 'on' : ''} onClick={openAdmin} aria-label="Members"><Icon name="users" /></button>}
           <button className={viewing === me.username ? 'on' : ''} onClick={openMe} aria-label="Me"><Icon name="user" /></button>
         </nav>
@@ -216,7 +234,7 @@ export default function Chat({ me, onLogout }) {
       <main>
         {showAdmin ? <Admin onClose={close} onChanged={loadUsers} />
         : viewing ? <Profile key={viewing} username={viewing} version={version} onClose={close}
-            onMessage={(name) => { const u = users.find((x) => x.username === name); if (u) select(u); }}>
+            onMessage={(name) => { const u = users.find((x) => x.username === name); if (u) select(u); }} onFriendsChanged={loadUsers}>
             {viewing === me.username && <div className="me-settings">
               <button className="mood" onClick={() => setMood(true)}>
                 <i aria-hidden="true">{MOODS[mine.availability || 'available'][0]}</i>
@@ -233,6 +251,7 @@ export default function Chat({ me, onLogout }) {
                 <input type="checkbox" checked={kept} onChange={(e) => keepSignedIn(e.target.checked)} /></label>
               <NotifySettings username={me.username} socket={socket.current} quiet={quiet} />
               <div className="setting"><span>🌗 Light or dark</span><ThemeButton className="tool sun" /></div>
+              <Blocked names={friends.blocked} onChange={loadUsers} />
               <button className="wide" onClick={logout}>Sign out</button>
             </div>}
           </Profile>

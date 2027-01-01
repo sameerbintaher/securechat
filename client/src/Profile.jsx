@@ -4,6 +4,7 @@ import { Icon, Avatar, photoUrl } from './ui.jsx';
 import { lastSeenText, stateOf, statusOf } from './presence.js';
 import EditProfile from './EditProfile.jsx';
 import QR from './QR.jsx';
+import { FriendActions } from './Friends.jsx';
 import { birthdayLabel, daysUntilBirthday } from './birthday.js';
 import { burst } from './fx.js';
 
@@ -17,7 +18,7 @@ const countdown = (n) => n === 0 ? 'Today! 🎉' : n === 1 ? 'Tomorrow 🎈' : `
 const Tile = ({ icon, label, wide, children }) => <div className={wide ? 'wide' : ''}><i aria-hidden="true">{icon}</i><dt>{label}</dt><dd>{children}</dd></div>;
 
 // version changes whenever anyone's profile or presence changes, so the page stays current.
-export default function Profile({ username, version, onClose, onMessage, children }) {
+export default function Profile({ username, version, onClose, onMessage, onFriendsChanged, children }) {
   const [data, setData] = useState(null);
   const [editing, setEditing] = useState(false);
   const [qr, setQr] = useState(false);
@@ -66,6 +67,7 @@ export default function Profile({ username, version, onClose, onMessage, childre
             <Tile key={key} icon={ICONS[key]} label={label}><a href={base + p.social[key]} target="_blank" rel="noopener noreferrer">{p.social[key]}</a></Tile>)}
         </dl>
         {children}
+        {!data.own && <FriendActions username={username} name={data.displayName || username} onChange={onFriendsChanged} />}
       </div>}
     </div>
     {qr && <QR username={username} onClose={() => setQr(false)} />}

@@ -1,4 +1,5 @@
 // Everything the server does with messages. It only ever sees ciphertext and delivery bookkeeping.
+import { areFriends } from './friends.js';
 import { z } from 'zod';
 import { User, Session, Message, File, Report } from './models.js';
 import { verifyEnvelope } from '../shared/crypto.js';
@@ -39,7 +40,22 @@ function wire(m, me) {
 // The signed fields only, as the recipient's browser expects them.
 const envelopeOf = ({ v, id, from, to, ts, nonce, ct, keys, sig, once }) => ({ v, id, from, to, ts, nonce, ct, keys, sig, once: !!once });
 
-export function messageRoutes(api, { auth, adminOnly }) {
+export function messageRoutes(api, { auth, adminOnly, getIo }) {
+  // Clears a chat for both people: every message, scheduled and saved ones too, and every file between them.
+  // Reports already sent to the admin stay, so that nobody can wipe the evidence against themselves.
+  api.delete('/messages/:peer', auth, async (req, res) => {
+    const peer = username.parse(req.params.peer);
+    if (peer === req.user || !await areFriends(req.user, peer)) return res.status(404).json({ error: 'not found' });
+    await Message.deleteMany(between(req.user, peer));
+    const files = { $or: [{ owner: req.user, recipient: peer }, { owner: peer, recipient: req.user }] };
+    const sizes = await File.aggregate([{ $match: files }, { $group: { _id: '$owner', size: { $sum: { $binarySize: '$data' } } } }]);
+    await File.deleteMany(files);
+    for (const { _id, size } of sizes) await User.updateOne({ username: _id }, { $inc: { storageUsed: -size } });
+    getIo().to(`user:${req.user}`).emit('cleared', { peer });
+    getIo().to(`user:${peer}`).emit('cleared', { peer: req.user });
+    res.json({ ok: true });
+  });
+
   api.get('/messages/:peer', auth, async (req, res) => {
     const peer = username.parse(req.params.peer);
     const v = visibleTo(req.user);
@@ -112,7 +128,8 @@ export function messageSocket(io, socket, notify) {
     const onTime = meta.later ? ahead > 0 && ahead <= MONTH : Math.abs(ahead) <= 5 * 60_000;
     const sender = await User.findOne({ username: me }).lean();
     if (e.from !== me || e.to === me || !onTime || !sender || !verifyEnvelope(e, sender.signPublic)
-      || !await User.exists({ username: e.to })) return { error: 'rejected (check your clock)' };
+) return { error: 'rejected (check your clock)' };
+    if (!await areFriends(me, e.to)) return { error: 'you are not friends' };
     await Message.create({
       ...e, once: !!meta.once,
       deliverAt: meta.later ? new Date(e.ts) : null,
@@ -152,7 +169,11 @@ export function messageSocket(io, socket, notify) {
     await mark(found, { deliveredAt: now, readAt: now });
   });
 
-  async function mark(found, change) {
+  async function mark(all, change) {
+    // Someone you are no longer friends with learns nothing more about you.
+    const friends = new Set();
+    for (const from of new Set(all.map((m) => m.from))) if (await areFriends(me, from)) friends.add(from);
+    const found = all.filter((m) => friends.has(m.from));
     if (!found.length) return;
     await Message.updateMany({ id: { $in: found.map((m) => m.id) } }, change);
     for (const from of new Set(found.map((m) => m.from))) {
@@ -172,6 +193,11 @@ export async function deliverDue(io, notify) {
   for (;;) {
     const m = await Message.findOneAndUpdate({ deliverAt: { $ne: null, $lte: new Date() } }, { deliverAt: null }).lean();
     if (!m) return;
+    if (!await areFriends(m.from, m.to)) {
+      await Message.deleteOne({ _id: m._id });
+      io.to(`user:${m.from}`).emit('deleted', { ids: [m.id] });
+      continue;
+    }
     io.to([`user:${m.to}`, `user:${m.from}`]).emit('message', envelopeOf(m));
     notify(io, m.to, m.from);
   }

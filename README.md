@@ -47,6 +47,19 @@ Edits, reactions and pins are sent as encrypted messages, so the server cannot r
 - **Link previews** show only the address; nothing is fetched. **Translation** appears only in browsers with a built-in on-device translator.
 - Drafts and timer settings are kept in memory and reset on reload.
 
+## Friends
+Members cannot see each other unless they are friends. This is enforced by the server for the contact list, profiles, photos, presence, typing, messages and files.
+- A new member starts as friends with the admin, who invited them.
+- Others are added by exact username, QR code or profile link, and must accept. Asking for a name that does not exist looks the same as asking for one that does.
+- Removing or blocking hides you from each other and stops messages. Old messages stay stored and reappear if you become friends again.
+- The admin panel still lists every username.
+- On the first start after this change, people who had already exchanged messages, and everyone with the admin, were made friends.
+
+## Clear chat
+Either friend can clear a chat for both. The server deletes every message between them (scheduled and saved ones too) and their files, and open screens empty at once. It cannot reach copies already outside the chat: screenshots, downloads, copied text, or messages forwarded to someone else. A message already reported to the admin stays in the report.
+
+Screenshots cannot be blocked or detected: browsers give websites no way to do either.
+
 ## Keep me signed in
 Off by default. Without it, your keys exist only in the page's memory and a reload signs you out. With it on:
 - The browser stores your private keys **encrypted**. The key that opens them is held by the server on your sign-in session, so copying the browser's storage alone is useless.

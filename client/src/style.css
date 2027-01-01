@@ -500,3 +500,10 @@ button.choice-row.warn { color: var(--red); }
   .chat nav, .composer, .panel, .bulk { padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
   .corner { top: calc(1rem + env(safe-area-inset-top)) !important; }
 }
+
+/* Friends */
+.request { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem .8rem; align-items: center; margin: .5rem .7rem; padding: .8rem; border-radius: 22px; background: #ffd43b2e; animation: pop .4s var(--spring) both; }
+.request span { min-width: 0; overflow-wrap: anywhere; } .request small { display: block; color: var(--muted); font-size: .8rem; }
+.request > div { grid-column: 1 / -1; display: flex; gap: .4rem; }
+.request > div button:first-child { flex: 1; }
+.add-friend { display: grid; gap: .5rem; }

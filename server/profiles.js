@@ -2,6 +2,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { User, Photo } from './models.js';
+import { areFriends, askedBy, circle } from './friends.js';
 
 const line = (max) => z.string().trim().max(max);
 const handle = z.string().trim().regex(/^[\w.-]{0,50}$/);
@@ -80,7 +81,8 @@ function view(io, u, viewer) {
 export function profileRoutes(api, { auth, getIo }) {
   api.get('/profile/:username', auth, async (req, res) => {
     const u = await User.findOne({ username: Name.parse(req.params.username) }).lean();
-    if (!u) return res.status(404).json({ error: 'no such user' });
+    // To anyone but a friend, a member looks the same as a name that does not exist.
+    if (!u || (u.username !== req.user && !await areFriends(req.user, u.username))) return res.status(404).json({ error: 'no such user' });
     res.json(view(getIo(), u, req.user));
   });
 
@@ -90,7 +92,7 @@ export function profileRoutes(api, { auth, getIo }) {
     // A status typed here has no time limit.
     const changes = { profile, ...(before && full(before).status !== profile.status && { statusUntil: null }) };
     const u = await User.findOneAndUpdate({ username: req.user }, changes, { returnDocument: 'after' }).lean();
-    getIo().emit('profile', { username: req.user });
+    getIo().to(await circle(req.user)).emit('profile', { username: req.user });
     res.json(view(getIo(), u, req.user));
   });
 
@@ -100,7 +102,7 @@ export function profileRoutes(api, { auth, getIo }) {
       ...(availability && { availability }),
       ...(text !== undefined && { 'profile.status': text, statusUntil: text && minutes ? new Date(Date.now() + minutes * 60_000) : null }),
     });
-    getIo().emit('profile', { username: req.user });
+    getIo().to(await circle(req.user)).emit('profile', { username: req.user });
     res.json({ ok: true });
   });
 
@@ -113,7 +115,7 @@ export function profileRoutes(api, { auth, getIo }) {
     }
     await Photo.updateOne({ username: req.user, kind }, { data: b }, { upsert: true });
     await User.updateOne({ username: req.user }, { [`${kind}Version`]: Date.now() });
-    getIo().emit('profile', { username: req.user });
+    getIo().to(await circle(req.user)).emit('profile', { username: req.user });
     res.json({ ok: true });
   });
 
@@ -121,7 +123,7 @@ export function profileRoutes(api, { auth, getIo }) {
     const kind = Kind.parse(req.params.kind);
     await Photo.deleteOne({ username: req.user, kind });
     await User.updateOne({ username: req.user }, { [`${kind}Version`]: 0 });
-    getIo().emit('profile', { username: req.user });
+    getIo().to(await circle(req.user)).emit('profile', { username: req.user });
     res.json({ ok: true });
   });
 
@@ -130,7 +132,11 @@ export function profileRoutes(api, { auth, getIo }) {
     const kind = Kind.parse(req.params.kind);
     const u = await User.findOne({ username }).lean();
     // A private profile still shows its picture in the contact list, but not its cover.
-    const allowed = u && (kind === 'avatar' || username === req.user || full(u).visibility === 'members');
+    const own = username === req.user;
+    const friend = !own && !!u && await areFriends(req.user, username);
+    // Someone asking to be your friend may show you their picture, and nothing else.
+    const allowed = u && (own || (friend && (kind === 'avatar' || full(u).visibility === 'members'))
+      || (!friend && kind === 'avatar' && await askedBy(username, req.user)));
     const photo = allowed && await Photo.findOne({ username, kind });
     if (!photo) return res.status(404).json({ error: 'not found' });
     res.set('Cache-Control', 'no-store').type('image/jpeg').send(photo.data);
