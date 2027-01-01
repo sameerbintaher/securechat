@@ -1,0 +1,39 @@
+# SecureChat
+
+One-to-one end-to-end encrypted chat and file sharing for a small, invite-only group.
+
+## Run it on a server
+You need a Linux server with Docker and a domain name pointing to it (ports 80 and 443 open).
+
+    cp .env.example .env      # fill in all three values
+    docker compose up -d --build
+    docker compose exec app node server/admin.js invite
+
+Each invite code works once and expires after 48 hours. Send it over a channel you trust.
+Remove a person with `node server/admin.js remove <username>`, then `docker compose restart app`.
+
+## Develop
+    npm install
+    npm run build
+    MONGO_URL=mongodb://127.0.0.1:27017/securechat APP_ORIGIN=http://localhost:3000 SERVER_SECRET=<32+ chars> npm start
+    TEST_MONGO_URL=mongodb://127.0.0.1:27017/securechat-test npm test   # this database gets wiped
+
+## How it protects you
+- Keys are generated in the browser. Private keys are stored on the server only after encryption with a key derived from your password (Argon2id).
+- Each message has its own key (XChaCha20-Poly1305), sealed to sender and recipient (X25519), and signed (Ed25519).
+- File contents and names are encrypted before upload.
+- Invite-only sign-up, rate limits, HttpOnly SameSite cookies, origin checks, strict CSP, validated input, HTTPS.
+
+## What it does NOT protect against
+- **A hacked or dishonest server serving altered JavaScript.** This is the main limit of any web-based encrypted chat. Only run it on a server you control.
+- **No forward secrecy for the recipient.** Someone who records the messages and later gets your password or private key can read your old messages. Signal-style ratcheting prevents this; this app does not have it.
+- **Metadata.** The server sees who talks to whom, when, and message and file sizes.
+- **Delivery.** A malicious server can delete, delay or withhold messages.
+- **Swapped public keys on first contact.** Compare the safety number with each contact in person or by call.
+- **Weak passwords.** Someone with the database can guess them offline. Use a long passphrase.
+- **A compromised phone or computer.**
+
+## Not included
+Password change or reset, group chat, calls, history beyond the latest 200 messages per conversation, notifications.
+
+This code has not had an independent security audit. Get one before trusting it with anything sensitive.

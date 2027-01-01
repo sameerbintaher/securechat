@@ -1,0 +1,32 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; --line: #8884; --accent: #2563eb; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+input, button { font: inherit; padding: .6rem .8rem; border-radius: 8px; border: 1px solid var(--line); }
+button { background: var(--accent); color: #fff; border: 0; cursor: pointer; }
+button:disabled { opacity: .5; }
+button.link { background: none; color: var(--accent); padding: .3rem; text-align: left; overflow-wrap: anywhere; }
+.login { max-width: 340px; margin: 12vh auto; display: grid; gap: .7rem; padding: 1rem; }
+.error { color: #dc2626; margin: 0; } .note { font-size: .85rem; opacity: .75; margin: 0; }
+.chat { display: grid; grid-template-columns: 240px 1fr; height: 100dvh; }
+aside { border-right: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; }
+header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .7rem 1rem; border-bottom: 1px solid var(--line); }
+.contact { background: none; color: inherit; text-align: left; border-radius: 0; }
+.contact.active { background: #2563eb22; }
+main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.messages { flex: 1; overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.bubble { align-self: flex-start; max-width: 75%; padding: .5rem .8rem; border-radius: 12px; background: #8882; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.mine { align-self: flex-end; background: #2563eb2e; }
+.bubble.bad { border: 1px solid #dc2626; }
+.bubble time { display: block; font-size: .7rem; opacity: .6; }
+.composer { display: flex; gap: .5rem; padding: .7rem; border-top: 1px solid var(--line); }
+.composer > input { flex: 1; min-width: 0; }
+.attach { cursor: pointer; padding: .6rem; } .attach input { display: none; }
+.banner { display: grid; gap: .4rem; padding: .7rem 1rem; background: #8882; font-size: .9rem; }
+.banner.danger { background: #dc262633; }
+.empty { margin: auto; opacity: .6; } .back { display: none; }
+@media (max-width: 640px) {
+  .chat { grid-template-columns: 1fr; }
+  .chat main, .chat.open aside { display: none; }
+  .chat.open main { display: flex; }
+  .back { display: inline; }
+}

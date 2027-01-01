@@ -1,0 +1,70 @@
+import { createRoot } from 'react-dom/client';
+import { useState, useEffect } from 'react';
+import * as C from '../../shared/crypto.js';
+import Chat from './Chat.jsx';
+import { api } from './api.js';
+import './style.css';
+
+function Login({ onLogin }) {
+  const [register, setRegister] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(ev) {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const username = f.username.trim().toLowerCase();
+    setError('');
+    if (register && f.password.length < 12) return setError('Use at least 12 characters.');
+    if (register && f.password !== f.confirm) return setError('Passwords do not match.');
+    setBusy(true);
+    await new Promise((r) => setTimeout(r, 30)); // let the spinner paint before the slow key derivation
+    try {
+      await C.ready();
+      if (register) {
+        const salt = C.newSalt();
+        const { authKey, wrapKey } = C.deriveFromPassword(f.password, salt);
+        const { identity, keyBundle } = C.createIdentity(username, wrapKey);
+        await api('/register', { body: { username, invite: f.invite.trim(), salt, authKey, keyBundle,
+          signPublic: identity.signPublic, boxPublic: identity.boxPublic } });
+        onLogin(identity);
+      } else {
+        const { salt } = await api('/salt?username=' + encodeURIComponent(username));
+        const { authKey, wrapKey } = C.deriveFromPassword(f.password, salt);
+        const { keyBundle } = await api('/login', { body: { username, authKey } });
+        onLogin(C.openIdentity(username, keyBundle, wrapKey));
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="login" onSubmit={submit}>
+      <h1>SecureChat</h1>
+      <input name="username" placeholder="Username (a-z, 0-9, _)" pattern="[A-Za-z0-9_]{3,24}" autoComplete="username" required />
+      <input name="password" type="password" placeholder="Password" autoComplete={register ? 'new-password' : 'current-password'} required />
+      {register && <>
+        <input name="confirm" type="password" placeholder="Repeat password" autoComplete="new-password" required />
+        <input name="invite" placeholder="Invite code" autoComplete="off" required />
+        <p className="note">There is no password reset. If you lose it, your messages are gone.</p>
+      </>}
+      {error && <p className="error">{error}</p>}
+      <button disabled={busy}>{busy ? 'Working…' : register ? 'Create account' : 'Sign in'}</button>
+      <button type="button" className="link" onClick={() => { setRegister(!register); setError(''); }}>
+        {register ? 'I already have an account' : 'I have an invite code'}
+      </button>
+    </form>
+  );
+}
+
+function App() {
+  const [me, setMe] = useState(null);
+  // Keys live only in memory: closing or reloading the tab means signing in again.
+  useEffect(() => { C.ready(); }, []);
+  return me ? <Chat me={me} onLogout={() => location.reload()} /> : <Login onLogin={setMe} />;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
