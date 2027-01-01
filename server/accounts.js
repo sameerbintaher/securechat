@@ -1,4 +1,4 @@
-import { User, Session, Invite, Message, File } from './models.js';
+import { User, Session, Invite, Message, File, Photo, Report } from './models.js';
 import { token, sha256 } from './security.js';
 
 export async function createInvite() {
@@ -11,6 +11,8 @@ export async function createInvite() {
 export async function removeAccount(name) {
   await Session.deleteMany({ username: name });
   await Message.deleteMany({ $or: [{ from: name }, { to: name }] });
+  await Report.deleteMany({ $or: [{ reporter: name }, { author: name }] });
+  await Photo.deleteMany({ username: name });
   await File.deleteMany({ $or: [{ owner: name }, { recipient: name }] });
   return (await User.deleteOne({ username: name })).deletedCount > 0;
 }

@@ -7,9 +7,10 @@ import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import sodium from 'libsodium-wrappers-sumo';
-import { User, Session, Invite, Message, File } from './models.js';
+import { User, Session, Invite, Message, File, Photo, Report } from './models.js';
+import { profileRoutes, card, presence } from './profiles.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
-import { verifyEnvelope } from '../shared/crypto.js';
+import { messageRoutes, messageSocket, deliverDue, TIMERS } from './messages.js';
 import { createInvite, removeAccount } from './accounts.js';
 
 export const MAX_FILE = 10 * 1024 * 1024;
@@ -27,15 +28,7 @@ const Register = z.strictObject({
   keyBundle: z.strictObject({ nonce: b64(24), ct: text(600) }),
 });
 const Login = z.strictObject({ username, authKey: b64(32) });
-const Envelope = z.strictObject({
-  v: z.literal(1), id: text(24), from: username, to: username, ts: z.number().int(),
-  nonce: b64(24), ct: text(24000),
-  keys: z.strictObject({ from: b64(80), to: b64(80) }), sig: b64(64),
-});
-
-const publicUser = (u) => ({ username: u.username, signPublic: u.signPublic, boxPublic: u.boxPublic });
-
-export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername }) {
+export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername, scheduleMs = 10_000 }) {
   await sodium.ready;
   const app = express();
   const server = http.createServer(app);
@@ -133,16 +126,18 @@ export async function createServer({ origin, secret, production = false, staticD
 
   api.get('/users', auth, async (req, res) => {
     const users = await User.find({ username: { $ne: req.user } }).sort({ username: 1 }).limit(200).lean();
-    res.json(users.map(publicUser));
+    res.json(users.map((u) => ({ ...card(io, u), signPublic: u.signPublic, boxPublic: u.boxPublic })));
   });
+
+  profileRoutes(api, { auth, getIo: () => io });
 
   api.post('/admin/invites', auth, adminOnly, async (req, res) => {
     res.json({ code: await createInvite() });
   });
 
   api.get('/admin/users', auth, adminOnly, async (req, res) => {
-    const users = await User.find().sort({ username: 1 }).select('username').lean();
-    res.json(users.map((u) => ({ username: u.username, admin: isAdmin(u.username) })));
+    const users = await User.find().sort({ username: 1 }).select('username avatarVersion').lean();
+    res.json(users.map((u) => ({ username: u.username, avatar: u.avatarVersion || 0, admin: isAdmin(u.username) })));
   });
 
   api.delete('/admin/users/:username', auth, adminOnly, async (req, res) => {
@@ -153,12 +148,7 @@ export async function createServer({ origin, secret, production = false, staticD
     res.json({ ok: true });
   });
 
-  api.get('/messages/:peer', auth, async (req, res) => {
-    const peer = username.parse(req.params.peer);
-    const list = await Message.find({ $or: [{ from: req.user, to: peer }, { from: peer, to: req.user }] })
-      .sort({ ts: -1 }).limit(200).select('-_id').lean();
-    res.json(list.reverse());
-  });
+  messageRoutes(api, { auth, adminOnly });
 
   api.post('/files', auth, express.raw({ type: 'application/octet-stream', limit: MAX_FILE + 64 }), async (req, res) => {
     const recipient = username.parse(req.query.to);
@@ -169,7 +159,9 @@ export async function createServer({ origin, secret, production = false, staticD
       { username: req.user, storageUsed: { $lte: QUOTA - size } }, { $inc: { storageUsed: size } });
     if (!ok) return res.status(413).json({ error: 'storage quota reached' });
     const fileId = token(18);
-    await File.create({ fileId, owner: req.user, recipient, data: req.body });
+    const ttl = Number(req.query.ttl) || 0;
+    const expiresAt = TIMERS.includes(ttl) && ttl ? new Date(Date.now() + ttl * 1000) : null;
+    await File.create({ fileId, owner: req.user, recipient, data: req.body, expiresAt, once: req.query.once === '1' });
     res.json({ fileId });
   });
 
@@ -206,31 +198,23 @@ export async function createServer({ origin, secret, production = false, staticD
   io.on('connection', (socket) => {
     const me = socket.data.username;
     socket.join([`user:${me}`, `session:${socket.data.tokenHash}`]);
-    let windowStart = Date.now(), count = 0;
-
-    socket.on('send', async (raw, ack) => {
-      if (typeof ack !== 'function') return;
+    const announce = async (changes) => {
       try {
-        if (Date.now() - windowStart > 10_000) { windowStart = Date.now(); count = 0; }
-        if (++count > 30) return ack({ error: 'slow down' });
-        if (!await Session.exists({ _id: socket.data.sessionId, expiresAt: { $gt: new Date() } })) {
-          ack({ error: 'session expired' });
-          return socket.disconnect(true);
-        }
-        const e = Envelope.parse(raw);
-        const sender = await User.findOne({ username: me }).lean();
-        if (e.from !== me || e.to === me || Math.abs(Date.now() - e.ts) > 5 * 60_000
-          || !sender || !verifyEnvelope(e, sender.signPublic)
-          || !await User.exists({ username: e.to })) return ack({ error: 'rejected (check your clock)' });
-        await Message.create(e);
-        io.to([`user:${e.to}`, `user:${me}`]).emit('message', e);
-        ack({ ok: true });
-      } catch {
-        ack({ error: 'rejected' });
-      }
+        const u = await User.findOneAndUpdate({ username: me }, changes, { returnDocument: 'after' }).lean();
+        if (u) io.emit('presence', { username: me, ...presence(io, u) });
+      } catch { /* the server is shutting down */ }
+    };
+    announce({});
+    socket.on('disconnect', () => {
+      if (!io.sockets.adapter.rooms.get(`user:${me}`)?.size) announce({ lastSeen: new Date() });
     });
+    messageSocket(io, socket);
   });
 
-  await Promise.all([User, Session, Invite, Message, File].map((m) => m.init()));
+  const due = setInterval(() => deliverDue(io).catch(() => {}), scheduleMs);
+  due.unref();
+  server.on('close', () => clearInterval(due));
+
+  await Promise.all([User, Session, Invite, Message, File, Photo, Report].map((m) => m.init()));
   return { app, server, io };
 }

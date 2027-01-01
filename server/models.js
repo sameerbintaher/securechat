@@ -7,6 +7,8 @@ export const User = model('User', new Schema({
   signPublic: String, boxPublic: String,
   keyBundle: { nonce: String, ct: String },
   storageUsed: { type: Number, default: 0 },
+  profile: Schema.Types.Mixed, // validated in profiles.js
+  avatarVersion: Number, coverVersion: Number, lastSeen: Date,
 }));
 
 export const Session = model('Session', new Schema({
@@ -24,10 +26,22 @@ export const Invite = model('Invite', new Schema({
 const message = new Schema({
   v: Number, id: { type: String, unique: true }, from: String, to: String, ts: Number,
   nonce: String, ct: String, keys: { from: String, to: String }, sig: String,
+  // Server-side bookkeeping, outside the signed envelope.
+  expiresAt: { type: Date, expires: 0 }, deliverAt: Date, once: Boolean,
+  deliveredAt: Date, readAt: Date, hiddenFor: [String], starredBy: [String],
 }, { versionKey: false });
 message.index({ from: 1, to: 1, ts: -1 });
 export const Message = model('Message', message);
 
 export const File = model('File', new Schema({
   fileId: { type: String, unique: true }, owner: String, recipient: String, data: Buffer,
+  expiresAt: { type: Date, expires: 0 }, once: Boolean,
 }));
+
+const photo = new Schema({ username: String, kind: String, data: Buffer });
+photo.index({ username: 1, kind: 1 }, { unique: true });
+export const Photo = model('Photo', photo);
+
+export const Report = model('Report', new Schema({
+  reporter: String, author: String, messageId: String, reason: String, text: String,
+}, { timestamps: true }));

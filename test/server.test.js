@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import * as C from '../shared/crypto.js';
 import { createServer } from '../server/app.js';
-import { Invite, Message } from '../server/models.js';
+import { Invite, Message, Photo } from '../server/models.js';
 import { sha256 } from '../server/security.js';
 
 const url = process.env.TEST_MONGO_URL;
@@ -15,7 +15,7 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
   await C.ready();
   await mongoose.connect(url);
   await mongoose.connection.dropDatabase();
-  const { server, io: sio } = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 100, adminUsername: 'bob' });
+  const { server, io: sio } = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 100, adminUsername: 'bob', scheduleMs: 100 });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { sio.close(); await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
@@ -131,5 +131,118 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     assert.equal(await Message.countDocuments({ from: 'dave' }), 0);
     assert.equal((await del('dave', bob.cookie)).status, 404);
     assert.equal((await del('bob', bob.cookie)).status, 400);
+  });
+
+  await t.test('profiles: validation, privacy, photos and presence', async () => {
+    const send = (method, path, cookie, body, type = 'application/json') =>
+      fetch(base + '/api' + path, { method, headers: { origin, cookie, 'content-type': type }, body });
+    const erin = await register('erin', (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+    const profile = {
+      displayName: 'Erin E', bio: 'hi', status: 'busy', location: 'Dhaka', phone: '+880 1', email: 'e@example.com',
+      birthday: '2000-01-02', websites: ['https://example.com'],
+      social: { instagram: 'erin', x: '', github: '', linkedin: '', youtube: '' },
+      accent: 'blue', visibility: 'members', showPresence: true,
+    };
+    const save = (p) => send('PUT', '/profile', erin.cookie, JSON.stringify(p));
+    const seenByBob = async () => (await call('/profile/erin', { cookie: bob.cookie })).json();
+
+    assert.equal((await call('/profile/erin')).status, 401);
+    assert.equal((await save(profile)).status, 200);
+    for (const bad of [{ websites: ['javascript:alert(1)'] }, { social: { ...profile.social, x: 'a/../b' } }, { username: 'bob' }])
+      assert.equal((await save({ ...profile, ...bad })).status, 400);
+    assert.equal((await seenByBob()).email, 'e@example.com');
+
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+    assert.equal((await send('PUT', '/photo/avatar', erin.cookie, Buffer.from('<svg/>'), 'image/jpeg')).status, 400);
+    for (const kind of ['avatar', 'cover'])
+      assert.equal((await send('PUT', '/photo/' + kind, erin.cookie, jpeg, 'image/jpeg')).status, 200);
+    assert.equal((await call('/photo/erin/cover', { cookie: bob.cookie })).status, 200);
+
+    const online = await connect(erin.cookie);
+    assert.equal((await seenByBob()).online, true);
+    online.close();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok((await seenByBob()).lastSeen);
+
+    await save({ ...profile, visibility: 'private', showPresence: false });
+    const hidden = await seenByBob();
+    assert.equal(hidden.private, true);
+    assert.equal(hidden.displayName, 'Erin E');
+    assert.equal(hidden.lastSeen, null);
+    for (const key of ['bio', 'phone', 'email', 'birthday', 'location', 'websites', 'social', 'profile'])
+      assert.equal(hidden[key], undefined, key);
+    assert.ok(!JSON.stringify(await (await call('/users', { cookie: bob.cookie })).json()).includes('e@example.com'));
+    assert.equal((await call('/photo/erin/cover', { cookie: bob.cookie })).status, 404);
+    assert.equal((await call('/photo/erin/avatar', { cookie: bob.cookie })).status, 200);
+
+    await send('DELETE', '/admin/users/erin', bob.cookie);
+    assert.equal(await Photo.countDocuments({ username: 'erin' }), 0);
+  });
+
+  await t.test('message actions: delete, status, star, schedule, disappear, view once, report', async () => {
+    const join = async (name) => {
+      const p = await register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+      return { ...p, socket: await connect(p.cookie) };
+    };
+    const fay = await join('fay'), gil = await join('gil');
+    const history = async (who, peer) => (await call('/messages/' + peer, { cookie: who.cookie })).json();
+    const write = async (from, to, meta, ts) => {
+      const env = C.encryptMessage(from.identity, to.identity, { text: 'x' }, ts);
+      return { id: env.id, res: await from.socket.emitWithAck('send', env, meta || {}) };
+    };
+    const del = (who, ids, scope) => who.socket.emitWithAck('delete', { ids, scope });
+    const next = (who, event) => new Promise((r) => who.socket.once(event, r));
+
+    const a = await write(fay, gil);
+    let status = next(fay, 'status');
+    await gil.socket.emitWithAck('delivered', [a.id]);
+    assert.ok((await status).deliveredAt);
+    status = next(fay, 'status');
+    await gil.socket.emitWithAck('read', 'fay');
+    assert.ok((await status).readAt);
+
+    await gil.socket.emitWithAck('star', { ids: [a.id], on: true });
+    assert.equal((await history(gil, 'fay'))[0].starred, true);
+    assert.equal((await history(fay, 'gil'))[0].starred, false);
+    assert.equal((await (await call('/starred', { cookie: gil.cookie })).json()).length, 1);
+
+    assert.ok((await del(gil, [a.id], 'all')).error, 'recipient cannot unsend');
+    await del(gil, [a.id], 'me');
+    assert.equal((await history(gil, 'fay')).length, 0);
+    assert.equal((await history(fay, 'gil')).length, 1);
+    await del(fay, [a.id], 'all');
+    assert.equal((await history(fay, 'gil')).length, 0);
+
+    const once = await write(fay, gil, { once: true });
+    assert.deepEqual(await del(gil, [once.id], 'all'), { ok: true });
+
+    assert.ok((await write(fay, gil, {}, Date.now() + 60_000_000)).res.error, 'future needs scheduling');
+    const later = await write(fay, gil, { later: true }, Date.now() + 700);
+    assert.deepEqual(later.res, { ok: true });
+    assert.equal((await history(gil, 'fay')).length, 0);
+    assert.equal((await (await call('/scheduled/gil', { cookie: fay.cookie })).json()).length, 1);
+    assert.equal((await (await call('/scheduled/fay', { cookie: gil.cookie })).json()).length, 0);
+    assert.equal((await next(gil, 'message')).id, later.id);
+    assert.equal((await history(gil, 'fay')).length, 1);
+
+    assert.ok((await write(fay, gil, { ttl: 7 })).res.error, 'unknown timer');
+    const gone = await write(fay, gil, { ttl: 30 }, Date.now() - 31_000);
+    assert.ok(!(await history(gil, 'fay')).some((m) => m.id === gone.id));
+
+    const bad = await write(fay, gil);
+    const report = (who) => call('/reports', { cookie: who.cookie, body: { messageId: bad.id, reason: 'rude', text: 'x' } });
+    assert.equal((await report(fay)).status, 404, 'only the recipient reports');
+    assert.equal((await report(gil)).status, 200);
+    assert.equal((await call('/admin/reports', { cookie: gil.cookie })).status, 403);
+    assert.equal((await (await call('/admin/reports', { cookie: bob.cookie })).json())[0].author, 'fay');
+    const upload = async (query) => (await (await call('/files?to=gil' + query, { cookie: fay.cookie, raw: Buffer.from([1, 2, 3]) })).json()).fileId;
+    const drop = (id) => fetch(`${base}/api/files/${id}`, { method: 'DELETE', headers: { origin, cookie: gil.cookie } });
+    for (const [query, left] of [['', 200], ['&once=1', 404]]) {
+      const id = await upload(query);
+      await drop(id);
+      assert.equal((await call('/files/' + id, { cookie: fay.cookie })).status, left, 'recipient delete ' + query);
+    }
+    fay.socket.close();
+    gil.socket.close();
   });
 });

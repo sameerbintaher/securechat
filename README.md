@@ -29,6 +29,7 @@ Register that account before inviting anyone, so nobody else can take the name.
 - Invite-only sign-up, rate limits, HttpOnly SameSite cookies, origin checks, strict CSP, validated input, HTTPS.
 
 ## What it does NOT protect against
+- **Profiles are not end-to-end encrypted.** Display names, photos, bios, phone numbers, emails, birthdays, locations, links, status and last-seen times are readable by whoever controls the server or database.
 - **A hacked or dishonest server serving altered JavaScript.** This is the main limit of any web-based encrypted chat. Only run it on a server you control.
 - **No forward secrecy for the recipient.** Someone who records the messages and later gets your password or private key can read your old messages. Signal-style ratcheting prevents this; this app does not have it.
 - **Metadata.** The server sees who talks to whom, when, and message and file sizes.
@@ -37,7 +38,16 @@ Register that account before inviting anyone, so nobody else can take the name.
 - **Weak passwords.** Someone with the database can guess them offline. Use a long passphrase.
 - **A compromised phone or computer.**
 
+## Messaging
+Edits, reactions and pins are sent as encrypted messages, so the server cannot read them. A few things to know:
+- **Delete for everyone, disappearing and view-once messages** remove the server's copy. Nobody can stop a recipient from taking a screenshot or copying the text first.
+- **Read and delivered marks** come from the server and are not signed.
+- **Scheduled messages** are encrypted when written and held by the server. A sleeping free server delivers them late.
+- **Reports** send the reported text to the admin unencrypted. The server cannot verify it.
+- **Link previews** show only the address; nothing is fetched. **Translation** appears only in browsers with a built-in on-device translator.
+- Drafts and timer settings are kept in memory and reset on reload.
+
 ## Not included
-Password change or reset, group chat, calls, history beyond the latest 200 messages per conversation, notifications.
+Password change or reset, group chat, calls, history beyond the latest 500 messages (including edits and reactions) per conversation, GIF search, notifications.
 
 This code has not had an independent security audit. Get one before trusting it with anything sensitive.

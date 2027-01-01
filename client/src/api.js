@@ -1,8 +1,8 @@
-export async function api(path, { body, raw, method } = {}) {
+export async function api(path, { body, raw, method, type = 'application/octet-stream' } = {}) {
   const res = await fetch('/api' + path, {
     method: method || (body || raw ? 'POST' : 'GET'),
     credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : raw ? { 'Content-Type': 'application/octet-stream' } : {},
+    headers: body ? { 'Content-Type': 'application/json' } : raw ? { 'Content-Type': type } : {},
     body: body ? JSON.stringify(body) : raw,
   });
   if (!res.ok) {

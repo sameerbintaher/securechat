@@ -5,6 +5,12 @@ const paths = {
   compose: 'M12 5H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8l4 3v-8M13 11l7-7',
   bubble: 'M5 5h14v11h-3l3 4-8-4H5z',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21a7 7 0 0 1 14 0',
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2',
+  close: 'M6 6l12 12M18 6 6 18',
+  smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.500 14.500a4.500 4.500 0 0 0 7 0M9 9.500h.01M15 9.500h.01',
+  pin: 'M9 4h6l-1 6 3 4H7l3-4zM12 14v6',
+  star: 'M12 3.500l2.600 5.300 5.900.900-4.200 4.100 1 5.800-5.300-2.800-5.300 2.800 1-5.800L3.500 9.700l5.900-.900z',
+  timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l3 2M9 2h6',
   menu: 'M5 9h14M5 15h14',
   plus: 'M12 5v14M5 12h14',
   chat: 'M21 12a8 8 0 0 1-11.600 7.100L4 20.500l1.400-5A8 8 0 1 1 21 12z',
@@ -29,7 +35,10 @@ export const Icon = ({ name }) => (
 
 // A drawn face picked from the username, so each person is recognisable. Nothing is uploaded.
 const pick = (list, n) => list[n % list.length];
-export function Avatar({ name }) {
+export const photoUrl = (name, kind, v) => `/api/photo/${name}/${kind}?v=${v}`;
+
+export function Avatar({ name, v }) {
+  if (v) return <img className="avatar" src={photoUrl(name, 'avatar', v)} alt="" />;
   let h = 7;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const bg = pick(['#ffe3ec', '#dff1ff', '#e4f8e4', '#fff0d6', '#ece7ff', '#ddf6f4'], h);

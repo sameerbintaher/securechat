@@ -4,12 +4,16 @@ import * as C from '../../shared/crypto.js';
 import Chat from './Chat.jsx';
 import { api } from './api.js';
 import './style.css';
-import { Mark, ThemeButton } from './ui.jsx';
+import './fx.js';
+import Buddy, { Sky } from './Buddy.jsx';
+import { ThemeButton } from './ui.jsx';
 
 function Login({ onLogin }) {
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState(0);
+  const [shy, setShy] = useState(false);
 
   async function submit(ev) {
     ev.preventDefault();
@@ -43,10 +47,12 @@ function Login({ onLogin }) {
   }
 
   return (
-    <div className="welcome"><ThemeButton className="tool glass corner" /><form className="login" onSubmit={submit}>
-      <Mark />
+    <div className="welcome"><ThemeButton className="tool glass corner" /><Sky /><form className={'login' + (error ? ' oops' : '')} key={register ? 'new' : 'back'} onSubmit={submit}
+      onInput={(e) => e.target.name === 'username' && setTyped(e.target.value.length)}
+      onFocus={(e) => setShy(e.target.type === 'password')} onBlur={() => setShy(false)}>
+      <Buddy look={typed - 8} shy={shy} happy={busy} />
       <h1>SecureChat</h1>
-      <p className="note">{register ? 'Create your private account' : 'Private, end-to-end encrypted messaging'}</p>
+      <p className="note">{shy ? 'Not looking, promise 🙈' : register ? 'Yay, a new friend! 🎉' : 'Private, end-to-end encrypted messaging'}</p>
       <input name="username" placeholder="Username (a-z, 0-9, _)" pattern="[A-Za-z0-9_]{3,24}" autoComplete="username" required />
       <input name="password" type="password" placeholder="Password" autoComplete={register ? 'new-password' : 'current-password'} required />
       {register && <>

@@ -1,88 +1,75 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import * as C from '../../shared/crypto.js';
+import { isControl } from '../../shared/thread.js';
 import { api } from './api.js';
 import Admin from './Admin.jsx';
-import { Icon, Avatar, Mark, ThemeButton } from './ui.jsx';
-
-const MAX_FILE = 10 * 1024 * 1024;
-
-const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const size = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-function day(ts) {
-  const d = new Date(ts).toDateString();
-  if (d === new Date().toDateString()) return 'Today';
-  if (d === new Date(Date.now() - 86400_000).toDateString()) return 'Yesterday';
-  return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-// Remember each contact's keys the first time we see them; warn loudly if they ever change.
-const pinKey = (me, peer) => `pin:${me}:${peer}`;
-const fingerprint = (u) => `${u.signPublic}.${u.boxPublic}`;
-function keyChanged(me, u) {
-  try {
-    const saved = localStorage.getItem(pinKey(me, u.username));
-    if (!saved) localStorage.setItem(pinKey(me, u.username), fingerprint(u));
-    return !!saved && saved !== fingerprint(u);
-  } catch { return false; }
-}
+import Profile from './Profile.jsx';
+import { lastSeenText } from './presence.js';
+import { Icon, Avatar, ThemeButton } from './ui.jsx';
+import Buddy from './Buddy.jsx';
+import Conversation, { read, receiptsOn } from './Conversation.jsx';
+import Saved from './Saved.jsx';
 
 export default function Chat({ me, onLogout }) {
   const [users, setUsers] = useState([]);
   const [peer, setPeer] = useState(null);
-  const [messages, setMessages] = useState([]);
-  const [draft, setDraft] = useState('');
   const [status, setStatus] = useState('');
-  const [showNumber, setShowNumber] = useState(false);
+  const [withNumber, setWithNumber] = useState(false);
+  const [showSaved, setShowSaved] = useState(false);
+  const [receipts, setReceipts] = useState(receiptsOn);
+  const memory = useRef({ drafts: {}, timers: {} }); // never written to disk
+  const usersRef = useRef([]);
   const [showAdmin, setShowAdmin] = useState(false);
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const [onlyUnread, setOnlyUnread] = useState(false);
-  const [showMe, setShowMe] = useState(false);
+  const [viewing, setViewing] = useState(''); // username whose profile is open
+  const [version, setVersion] = useState(0); // bumps when any profile or presence changes
+  const [mine, setMine] = useState({ avatar: 0 });
+  // A QR code or shared link opens that profile once you have signed in.
+  const linked = useRef(new URLSearchParams(location.search).get('user'));
   const searchBox = useRef(null);
   const [unread, setUnread] = useState({}); // in memory only, like the keys
   const [, setTrusted] = useState(0);
   const socket = useRef(null);
   const peerRef = useRef(null);
-  const bottom = useRef(null);
   peerRef.current = peer;
+  usersRef.current = users;
 
-  const changed = peer && keyChanged(me.username, peer);
-
-  function read(p, e) {
-    try { return { ...e, body: C.decryptMessage(me, p, e) }; }
-    catch { return { ...e, body: { text: '⚠ This message failed verification' }, bad: true }; }
-  }
-  const merge = (list) => setMessages((old) =>
-    [...new Map([...old, ...list].map((m) => [m.id, m])).values()].sort((a, b) => a.ts - b.ts));
-
+  const loadMine = () => api('/profile/' + me.username).then(setMine).catch(() => {});
   const loadUsers = () => api('/users').then(setUsers).catch((e) => setStatus(e.message));
-  async function loadHistory(p) {
-    const list = await api('/messages/' + p.username);
-    if (peerRef.current?.username === p.username) merge(list.map((e) => read(p, e)));
-  }
-
   useEffect(() => {
     loadUsers();
+    loadMine();
+    if (/^[a-z0-9_]{3,24}$/.test(linked.current || '')) setViewing(linked.current);
     const s = io({ transports: ['websocket'] });
     socket.current = s;
-    s.on('connect', () => { setStatus(''); if (peerRef.current) loadHistory(peerRef.current).catch(() => {}); });
+    s.on('connect', () => setStatus(''));
     s.on('disconnect', () => setStatus('Disconnected'));
     s.on('connect_error', (e) => setStatus(e.message));
     s.on('message', (e) => {
-      const p = peerRef.current;
-      if (p && [e.from, e.to].includes(p.username)) merge([read(p, e)]);
-      else {
-        if (e.from !== me.username) setUnread((u) => ({ ...u, [e.from]: (u[e.from] || 0) + 1 }));
-        loadUsers();
-      }
+      if (e.from === me.username || peerRef.current?.username === e.from) return; // the open chat handles its own
+      s.emit('delivered', [e.id], () => {});
+      const from = usersRef.current.find((u) => u.username === e.from);
+      // Reactions, edits and pins are not new chats.
+      if (!from || !isControl(read(me, from, e).body)) setUnread((u) => ({ ...u, [e.from]: (u[e.from] || 0) + 1 }));
+      loadUsers();
     });
-    return () => s.close();
+    s.on('presence', ({ username, online, lastSeen }) => {
+      setUsers((list) => list.map((u) => u.username === username ? { ...u, online, lastSeen } : u));
+      if (username !== me.username) setVersion((v) => v + 1);
+    });
+    s.on('profile', ({ username }) => {
+      loadUsers();
+      if (username === me.username) loadMine();
+      else setVersion((v) => v + 1);
+    });
+    // "Last seen 3 min ago" has to keep counting.
+    const tick = setInterval(() => setUsers((list) => [...list]), 60_000);
+    return () => { clearInterval(tick); s.close(); };
   }, []);
 
-  // Scroll only the message list. scrollIntoView could also move the whole page on phones.
-  const toLatest = () => { const list = bottom.current?.parentElement; if (list) list.scrollTop = list.scrollHeight; };
-  useEffect(toLatest, [messages]);
+  const toLatest = () => { const list = document.querySelector('.messages'); if (list) list.scrollTop = list.scrollHeight; };
 
   // A phone keyboard covers the page without resizing it, so size the app to the part still visible.
   useEffect(() => {
@@ -104,53 +91,14 @@ export default function Chat({ me, onLogout }) {
     };
   }, []);
 
-  function select(u) {
+  function select(u, number = false) {
     peerRef.current = u;
     setPeer(u);
-    setShowMe(false);
+    setWithNumber(number);
+    setViewing('');
     setShowAdmin(false);
+    setShowSaved(false);
     setUnread(({ [u.username]: _, ...rest }) => rest);
-    setMessages([]);
-    setShowNumber(false);
-    loadHistory(u).catch((e) => setStatus(e.message));
-  }
-
-  async function send(payload) {
-    const envelope = C.encryptMessage(me, peer, payload);
-    const res = await socket.current.timeout(8000).emitWithAck('send', envelope);
-    if (res.error) throw new Error(res.error);
-    setStatus('');
-  }
-
-  async function submit(ev) {
-    ev.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    try { await send({ text }); setDraft(''); } catch (e) { setStatus('Not sent: ' + e.message); }
-  }
-
-  async function attach(ev) {
-    const file = ev.target.files[0];
-    ev.target.value = '';
-    if (!file) return;
-    if (file.size > MAX_FILE) return setStatus('Files are limited to 10 MB');
-    try {
-      setStatus('Encrypting and uploading…');
-      const { key, nonce, ct } = C.encryptFile(new Uint8Array(await file.arrayBuffer()));
-      const { fileId } = await api('/files?to=' + peer.username, { raw: ct });
-      await send({ file: { fileId, key, nonce, name: file.name.slice(0, 200), size: file.size } });
-    } catch (e) { setStatus('Not sent: ' + e.message); }
-  }
-
-  async function download(f) {
-    try {
-      const plain = C.decryptFile(await api('/files/' + encodeURIComponent(f.fileId)), f.key, f.nonce);
-      // Always saved as a download, never rendered inside the app.
-      const url = URL.createObjectURL(new Blob([plain], { type: 'application/octet-stream' }));
-      const a = Object.assign(document.createElement('a'), { href: url, download: f.name });
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch { setStatus('Could not download or verify that file'); }
   }
 
   async function logout() {
@@ -158,9 +106,14 @@ export default function Chat({ me, onLogout }) {
     onLogout();
   }
 
-  const close = () => { peerRef.current = null; setPeer(null); setShowAdmin(false); setShowMe(false); };
+  const close = () => { peerRef.current = null; setPeer(null); setShowAdmin(false); setViewing(''); setShowSaved(false); };
   function openAdmin() { close(); setShowAdmin(true); }
-  function openMe() { close(); setShowMe(true); }
+  function openSaved() { close(); setShowSaved(true); }
+  function openProfile(name) { close(); setViewing(name); }
+  const openMe = () => openProfile(me.username);
+  // The list carries names, pictures and presence; the open chat reads them from there.
+  const current = (peer && users.find((u) => u.username === peer.username)) || peer;
+  const nameOf = (u) => u.displayName || u.username;
   function startSearch() {
     close();
     setSearching(true);
@@ -168,21 +121,16 @@ export default function Chat({ me, onLogout }) {
     setTimeout(() => searchBox.current?.focus(), 50);
   }
 
-  function trust() {
-    localStorage.setItem(pinKey(me.username, peer.username), fingerprint(peer));
-    setTrusted((n) => n + 1);
-  }
-
   const unreadPeople = Object.keys(unread).length;
   const shown = users
-    .filter((u) => u.username.includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
+    .filter((u) => `${u.username} ${u.displayName || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
     .sort((a, b) => (unread[b.username] ? 1 : 0) - (unread[a.username] ? 1 : 0));
 
   return (
-    <div className={'chat' + (peer || showAdmin || showMe ? ' open' : '')}>
+    <div className={'chat' + (peer || showAdmin || viewing || showSaved ? ' open' : '')}>
       <aside>
         <header>
-          <button className="plain" onClick={openMe} aria-label="Your profile"><Avatar name={me.username} /></button>
+          <button className="plain" onClick={openMe} aria-label="Your profile"><Avatar name={me.username} v={mine.avatar} /></button>
           <button className={'tool' + (searching ? ' on' : '')} onClick={() => { setSearching(!searching); setSearch(''); }} aria-label="Search"><Icon name="search" /></button>
           <h1>Chat</h1>
           <button className="tool" onClick={loadUsers} title="Refresh contacts" aria-label="Refresh contacts"><Icon name="refresh" /></button>
@@ -201,84 +149,42 @@ export default function Chat({ me, onLogout }) {
             const n = unread[u.username];
             return <div key={u.username} className={'item' + (peer?.username === u.username ? ' active' : '') + (n ? ' unread' : '')}>
               <button className="contact" onClick={() => select(u)}>
-                <Avatar name={u.username} />
-                <span className="title"><b>{u.username}</b>
-                  <small><i className="mark-dot" />{n ? <>New chat <span className="badge">{n}</span></> : 'Tap to chat'}</small></span>
+                <span className="face"><Avatar name={u.username} v={u.avatar} />{u.online && <span className="live" />}</span>
+                <span className="title"><b>{nameOf(u)}</b>
+                  <small><i className="mark-dot" />{n ? <>New chat <span className="badge">{n}</span></> : <span className="clip">{memory.current.drafts[u.username]?.trim() && u.username !== peer?.username ? 'Draft: ' + memory.current.drafts[u.username] : u.status || lastSeenText(u) || 'Tap to chat'}</span>}</small></span>
               </button>
-              <button className="tool faint" onClick={() => { select(u); setShowNumber(true); }} title="Safety number" aria-label={`Safety number with ${u.username}`}><Icon name="shield" /></button>
+              <button className="tool faint" onClick={() => select(u, true)} title="Safety number" aria-label={`Safety number with ${u.username}`}><Icon name="shield" /></button>
             </div>;
           })}
-          {!shown.length && <p className="hint">{onlyUnread ? 'You are all caught up 🎉' : users.length ? 'No match' : 'No friends here yet'}</p>}
+          {!shown.length && <p className="hint"><Buddy />{onlyUnread ? 'You are all caught up 🎉' : users.length ? 'No match' : 'No friends here yet'}</p>}
         </div>
         <button className="fab" onClick={startSearch} aria-label="New chat"><Icon name="compose" /></button>
         <nav>
-          <button className={showMe || showAdmin ? '' : 'on'} onClick={close} aria-label="Chats"><Icon name="bubble" />{unreadPeople > 0 && <span className="pip" />}</button>
+          <button className={viewing || showAdmin ? '' : 'on'} onClick={close} aria-label="Chats"><Icon name="bubble" />{unreadPeople > 0 && <span className="pip" />}</button>
           {me.admin && <button className={showAdmin ? 'on' : ''} onClick={openAdmin} aria-label="Members"><Icon name="users" /></button>}
-          <button className={showMe ? 'on' : ''} onClick={openMe} aria-label="Me"><Icon name="user" /></button>
+          <button className={viewing === me.username ? 'on' : ''} onClick={openMe} aria-label="Me"><Icon name="user" /></button>
         </nav>
       </aside>
       <main>
         {showAdmin ? <Admin onClose={close} onChanged={loadUsers} />
-        : showMe ? <>
-          <header><button className="tool back" onClick={close} aria-label="Back"><Icon name="back" /></button><h1>Me</h1><span className="tool back" /></header>
-          <div className="profile">
-            <Avatar name={me.username} />
-            <h2>{me.username}</h2>
-            <p className="note">Your messages are encrypted on this device before they are sent.</p>
-            <div className="setting"><span>Light or dark</span><ThemeButton className="tool sun" /></div>
-            <button className="wide" onClick={logout}>Sign out</button>
-          </div>
-        </>
+        : viewing ? <Profile key={viewing} username={viewing} version={version} onClose={close}
+            onMessage={(name) => { const u = users.find((x) => x.username === name); if (u) select(u); }}>
+            {viewing === me.username && <div className="me-settings">
+              <button className="setting" onClick={openSaved}><span>Saved messages</span><Icon name="star" /></button>
+              <label className="setting"><span>Read receipts<small>Let others see when you have read their messages</small></span>
+                <input type="checkbox" checked={receipts} onChange={(e) => { localStorage.setItem('receipts', e.target.checked ? 'on' : 'off'); setReceipts(e.target.checked); }} /></label>
+              <div className="setting"><span>Light or dark</span><ThemeButton className="tool sun" /></div>
+              <button className="wide" onClick={logout}>Sign out</button>
+            </div>}
+          </Profile>
+        : showSaved ? <Saved me={me} users={users} onClose={openMe} onOpen={select} />
         : !peer ? <div className="empty">
-          <Mark />
+          <Buddy />
           <h2>Pick a friend to chat</h2>
           <p className="note">Only the two of you can read it.</p>
-        </div> : <>
-          <header>
-            <button className="tool back" onClick={close} aria-label="Back"><Icon name="back" /></button>
-            <Avatar name={peer.username} />
-            <span className="title"><b>{peer.username}</b><small><Icon name="lock" />Encrypted</small></span>
-            <button className={'tool' + (showNumber ? ' on' : '')} onClick={() => setShowNumber(!showNumber)}
-              title="Safety number" aria-label="Safety number"><Icon name="shield" /></button>
-          </header>
-          {showNumber && <div className="banner"><code>{C.safetyNumber(me, peer)}</code>
-            <span>Compare this with {peer.username} in person or on a call. Both screens must match.</span></div>}
-          {changed && <div className="banner danger">
-            <span>{peer.username}'s encryption keys changed. This can mean someone is intercepting. Check the safety number first.</span>
-            <button onClick={trust}>I checked, trust the new keys</button></div>}
-          <div className="messages">
-            {!messages.length && <div className="starters">
-              <Avatar name={peer.username} />
-              <p className="note">Nothing here yet. Only you and {peer.username} can read what comes next.</p>
-              {['Hey 👋', 'Can you talk?', 'Let’s compare safety numbers'].map((t) =>
-                <button key={t} onClick={() => setDraft(t)}>{t}</button>)}
-            </div>}
-            {messages.map((m, i) => {
-              const prev = messages[i - 1];
-              const newDay = !prev || day(prev.ts) !== day(m.ts);
-              const first = newDay || prev.from !== m.from || m.ts - prev.ts > 5 * 60_000;
-              const mine = m.from === me.username;
-              return <Fragment key={m.id}>
-                {newDay && <div className="day">{day(m.ts)}</div>}
-                {first && <div className={'who' + (mine ? ' mine' : '')}>{mine ? 'Me' : m.from}<time dateTime={new Date(m.ts).toISOString()}>{clock(m.ts)}</time></div>}
-                <div className={'msg' + (mine ? ' mine' : '') + (m.bad ? ' bad' : '')} title={clock(m.ts)}>
-                  {m.body.file
-                    ? <button className="file" onClick={() => download(m.body.file)}><Icon name="file" />
-                        <span>{String(m.body.file.name)}<small>{size(Number(m.body.file.size) || 0)} · Download</small></span></button>
-                    : String(m.body.text)}
-                </div>
-              </Fragment>;
-            })}
-            <div ref={bottom} />
-          </div>
-          <form className="composer" onSubmit={submit}>
-            <label className="attach" title="Attach a file"><Icon name="clip" />
-              <input type="file" onChange={attach} disabled={changed} aria-label="Attach a file" /></label>
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Send a chat" aria-label="Message" maxLength={4000} disabled={changed} />
-            <button className={'send' + (draft.trim() ? ' ready' : '')} disabled={changed || !draft.trim()} aria-label="Send"
-              onMouseDown={(e) => e.preventDefault()}><Icon name="send" /></button>
-          </form>
-        </>}
+        </div>
+        : <Conversation key={peer.username} me={me} peer={current} users={users} socket={socket.current} memory={memory.current}
+            startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} />}
         {status && <div className="banner">{status}</div>}
       </main>
     </div>

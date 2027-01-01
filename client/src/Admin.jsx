@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Icon, Avatar } from './ui.jsx';
+import Reports from './Reports.jsx';
 
 export default function Admin({ onClose, onChanged }) {
   const [users, setUsers] = useState([]);
@@ -63,10 +64,11 @@ export default function Admin({ onClose, onChanged }) {
         <button className="wide" onClick={invite} disabled={busy}>{busy ? 'Creating…' : code ? 'Create another' : 'Create invite'}</button>
       </section>
 
+      <Reports />
       <h3>Members</h3>
       {users.map((u) => (
         <div key={u.username} className={'row' + (removing === u.username ? ' confirming' : '')}>
-          <Avatar name={u.username} />
+          <Avatar name={u.username} v={u.avatar} />
           <span className="title"><b>{u.username}</b>
             <small>{removing === u.username ? 'Deletes their messages and files for good' : u.admin ? 'That’s you' : 'Member'}</small></span>
           {u.admin ? <span className="chip">Admin</span>

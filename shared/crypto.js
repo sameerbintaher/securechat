@@ -56,9 +56,9 @@ const signedBytes = (e) =>
   utf8(JSON.stringify([e.v, e.id, e.from, e.to, e.ts, e.nonce, e.ct, e.keys.from, e.keys.to]));
 
 // A fresh key for every message, sealed to each side, then the whole envelope is signed.
-export function encryptMessage(me, peer, payload) {
+export function encryptMessage(me, peer, payload, ts = Date.now()) {
   if (peer.username === me.username) throw new Error('cannot message yourself');
-  const e = { v: 1, id: b64(sodium.randombytes_buf(18)), from: me.username, to: peer.username, ts: Date.now() };
+  const e = { v: 1, id: b64(sodium.randombytes_buf(18)), from: me.username, to: peer.username, ts };
   const key = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
   const { nonce, ct } = seal(utf8(JSON.stringify(payload)), header(e), key);
   e.nonce = b64(nonce);
