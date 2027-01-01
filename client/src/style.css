@@ -493,3 +493,10 @@ button.choice-row.warn { color: var(--red); }
 .keep { display: flex; gap: .7rem; align-items: flex-start; padding: .2rem .6rem; text-align: left; font-size: .9rem; font-weight: 700; cursor: pointer; }
 .keep input { width: 20px; height: 20px; flex: none; margin: .1rem 0 0; accent-color: #3f8cff; }
 .keep small { display: block; color: var(--muted); font-size: .75rem; font-weight: 500; line-height: 1.4; }
+
+/* Opened from the Home Screen: keep clear of the notch and the home bar. */
+@media (display-mode: standalone) {
+  .chat header { padding-top: calc(.7rem + env(safe-area-inset-top)); }
+  .chat nav, .composer, .panel, .bulk { padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
+  .corner { top: calc(1rem + env(safe-area-inset-top)) !important; }
+}

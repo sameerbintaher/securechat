@@ -18,6 +18,7 @@ const Envelope = z.strictObject({
 const Meta = z.strictObject({
   ttl: z.number().refine((n) => TIMERS.includes(n)).optional(),
   once: z.boolean().optional(), later: z.boolean().optional(),
+  quiet: z.boolean().optional(), // edits, reactions and pins: nothing new to announce
 });
 const Ids = z.array(text(24)).min(1).max(200);
 
@@ -83,7 +84,7 @@ export function messageRoutes(api, { auth, adminOnly }) {
   });
 }
 
-export function messageSocket(io, socket) {
+export function messageSocket(io, socket, notify) {
   const me = socket.data.username;
   let windowStart = Date.now(), count = 0;
 
@@ -117,7 +118,10 @@ export function messageSocket(io, socket) {
       deliverAt: meta.later ? new Date(e.ts) : null,
       expiresAt: meta.ttl ? new Date(e.ts + meta.ttl * 1000) : null,
     });
-    if (!meta.later) io.to([`user:${e.to}`, `user:${me}`]).emit('message', envelopeOf({ ...e, once: meta.once }));
+    if (!meta.later) {
+      io.to([`user:${e.to}`, `user:${me}`]).emit('message', envelopeOf({ ...e, once: meta.once }));
+      if (!meta.quiet) notify(io, e.to, me);
+    }
   });
 
   on('delete', async (raw) => {
@@ -164,10 +168,11 @@ export function messageSocket(io, socket) {
 }
 
 // Scheduled messages were encrypted and signed when written; the server only holds them until their time.
-export async function deliverDue(io) {
+export async function deliverDue(io, notify) {
   for (;;) {
     const m = await Message.findOneAndUpdate({ deliverAt: { $ne: null, $lte: new Date() } }, { deliverAt: null }).lean();
     if (!m) return;
     io.to([`user:${m.to}`, `user:${m.from}`]).emit('message', envelopeOf(m));
+    notify(io, m.to, m.from);
   }
 }

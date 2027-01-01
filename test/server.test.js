@@ -15,7 +15,12 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
   await C.ready();
   await mongoose.connect(url);
   await mongoose.connection.dropDatabase();
-  const { server, io: sio } = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 100, adminUsername: 'bob', scheduleMs: 100 });
+  const pushed = [];
+  const pushSend = async (sub, payload) => {
+    pushed.push({ endpoint: sub.endpoint, ...JSON.parse(payload) });
+    if (sub.endpoint.endsWith('gone')) throw Object.assign(new Error('gone'), { statusCode: 410 });
+  };
+  const { server, io: sio } = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 100, adminUsername: 'bob', scheduleMs: 100, pushSend });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => { sio.close(); await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
@@ -250,6 +255,44 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     await send('PUT', '/remember', dee.cookie, { key });
     await send('POST', '/logout', dee.cookie, {});
     assert.equal((await send('GET', '/resume', dee.cookie)).status, 401, 'signing out destroys the key');
+  });
+
+  await t.test('push: only real push services, no content, quiet when in use or on do not disturb', async () => {
+    const join = async (name) => register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+    const pam = await join('pam'), raj = await join('raj');
+    const send = (method, path, cookie, body) => fetch(base + '/api' + path, { method,
+      headers: { origin, cookie, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    const keys = { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) };
+    for (const endpoint of ['http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x'])
+      assert.equal((await send('PUT', '/push', raj.cookie, { endpoint, keys })).status, 400, endpoint);
+    const phone = 'https://web.push.apple.com/phone', laptop = 'https://fcm.googleapis.com/laptop', dead = 'https://fcm.googleapis.com/gone';
+    for (const endpoint of [phone, laptop, dead]) assert.equal((await send('PUT', '/push', raj.cookie, { endpoint, keys })).status, 200);
+
+    const socketFor = (who, auth) => new Promise((resolve, reject) => {
+      const s = io(base, { transports: ['websocket'], extraHeaders: { origin, cookie: who.cookie }, auth });
+      s.once('connect', () => resolve(s)).once('connect_error', reject);
+    });
+    const from = await socketFor(pam, {}), at = await socketFor(raj, { push: laptop });
+    const say = async (meta) => {
+      pushed.length = 0;
+      const envelope = C.encryptMessage(pam.identity, raj.identity, { text: 'top secret words' });
+      assert.deepEqual(await from.timeout(3000).emitWithAck('send', envelope, meta), { ok: true });
+      await new Promise((r) => setTimeout(r, 250));
+      return pushed.map((p) => p.endpoint).sort();
+    };
+    assert.deepEqual(await say({}), [dead, phone].sort(), 'the laptop in use is not notified');
+    assert.ok(!JSON.stringify(pushed).includes('secret'));
+    assert.equal(pushed[0].from, 'pam');
+    at.emit('idle', true);
+    assert.deepEqual(await say({}), [laptop, phone].sort(), 'idle laptop is notified and the dead address is gone');
+    assert.deepEqual(await say({ quiet: true }), [], 'reactions stay quiet');
+    assert.equal((await send('DELETE', '/push', pam.cookie, { endpoint: phone })).status, 200);
+    assert.deepEqual(await say({}), [laptop, phone].sort(), 'only the owner can remove it');
+    await send('DELETE', '/push', raj.cookie, { endpoint: phone });
+    assert.deepEqual(await say({}), [laptop]);
+    await User.updateOne({ username: 'raj' }, { availability: 'dnd' });
+    assert.deepEqual(await say({}), []);
+    from.close(); at.close();
   });
 
   await t.test('message actions: delete, status, star, schedule, disappear, view once, report', async () => {

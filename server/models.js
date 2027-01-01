@@ -35,6 +35,10 @@ const message = new Schema({
 message.index({ from: 1, to: 1, ts: -1 });
 export const Message = model('Message', message);
 
+export const PushSub = model('PushSub', new Schema({
+  endpoint: { type: String, unique: true }, username: { type: String, index: true }, p256dh: String, auth: String,
+}, { timestamps: true }));
+
 export const File = model('File', new Schema({
   fileId: { type: String, unique: true }, owner: String, recipient: String, data: Buffer,
   expiresAt: { type: Date, expires: 0 }, once: Boolean,

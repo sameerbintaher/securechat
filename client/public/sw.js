@@ -1,0 +1,18 @@
+// Only shows notifications. It caches nothing, so a new version of the app is always picked up.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+self.addEventListener('push', (e) => {
+  let data = {};
+  try { data = e.data.json(); } catch { /* show the plain notice */ }
+  e.waitUntil(self.registration.showNotification('SecureChat', {
+    body: data.from ? `New message from ${data.from}` : 'New message',
+    icon: '/icon-192.png', tag: data.tag, renotify: !!data.tag,
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then((open) => (open.length ? open[0].focus() : self.clients.openWindow('/'))));
+});

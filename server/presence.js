@@ -12,6 +12,9 @@ export function presenceSocket(io, socket) {
   const me = socket.data.username;
   socket.data.device = socket.handshake.auth?.device === 'phone' ? 'phone' : 'computer';
   socket.data.idle = false;
+  // Which push address belongs to this open window, so that it is not also sent a notification.
+  const address = (v) => (typeof v === 'string' && v.length <= 600 ? v : null);
+  socket.data.push = address(socket.handshake.auth?.push);
 
   // One announcement at a time, so an older one can never overwrite a newer one.
   let queue = Promise.resolve();
@@ -41,6 +44,8 @@ export function presenceSocket(io, socket) {
     socket.data.idle = idle;
     await announce();
   });
+
+  on('push', async (raw) => { socket.data.push = address(raw); });
 
   on('activity', async (raw) => {
     const { to, kind } = Activity.parse(raw);

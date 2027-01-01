@@ -8,6 +8,8 @@ import { lastSeenText, statusOf, stateOf, watchIdle, device, ACTIVITY } from './
 import StatusPicker from './StatusPicker.jsx';
 import { Icon, Avatar, ThemeButton, Sheet } from './ui.jsx';
 import Buddy from './Buddy.jsx';
+import { chime, syncPush, disablePush, pushEndpoint } from './notify.js';
+import NotifySettings from './NotifySettings.jsx';
 import { remember, forget, isRemembered, clearRemembered } from './remember.js';
 import Conversation, { read, receiptsOn } from './Conversation.jsx';
 import Saved from './Saved.jsx';
@@ -23,6 +25,7 @@ export default function Chat({ me, onLogout }) {
   const [receipts, setReceipts] = useState(receiptsOn);
   const memory = useRef({ drafts: {}, timers: {} }); // never written to disk
   const usersRef = useRef([]);
+  const quietRef = useRef(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
@@ -50,7 +53,8 @@ export default function Chat({ me, onLogout }) {
     loadUsers();
     loadMine();
     if (/^[a-z0-9_]{3,24}$/.test(linked.current || '')) setViewing(linked.current);
-    const s = io({ transports: ['websocket'], auth: { device: device() } });
+    const s = io({ transports: ['websocket'], auth: (send) => send({ device: device(), push: pushEndpoint() }) });
+    syncPush(me.username).then(() => s.emit('push', pushEndpoint()));
     socket.current = s;
     const idle = watchIdle((value) => s.emit('idle', value));
     const expire = {};
@@ -72,12 +76,15 @@ export default function Chat({ me, onLogout }) {
     s.on('disconnect', () => { setStatus('Disconnected'); setDoing({}); setDevices([]); });
     s.on('connect_error', (e) => setStatus(e.message));
     s.on('message', (e) => {
-      if (e.from !== me.username) show(e.from, 'none');
-      if (e.from === me.username || peerRef.current?.username === e.from) return; // the open chat handles its own
-      s.emit('delivered', [e.id], () => {});
+      if (e.from === me.username) return;
+      show(e.from, 'none');
       const from = usersRef.current.find((u) => u.username === e.from);
-      // Reactions, edits and pins are not new chats.
-      if (!from || !isControl(read(me, from, e).body)) setUnread((u) => ({ ...u, [e.from]: (u[e.from] || 0) + 1 }));
+      // Reactions, edits and pins are not new messages.
+      const fresh = !from || !isControl(read(me, from, e).body);
+      if (fresh && !quietRef.current && !document.hidden) chime();
+      if (peerRef.current?.username === e.from) return; // the open chat handles the rest
+      s.emit('delivered', [e.id], () => {});
+      if (fresh) setUnread((u) => ({ ...u, [e.from]: (u[e.from] || 0) + 1 }));
       loadUsers();
     });
     s.on('presence', ({ username, ...change }) => {
@@ -138,6 +145,7 @@ export default function Chat({ me, onLogout }) {
 
   async function logout() {
     clearRemembered(); // first, so signing out works even when offline
+    await disablePush(); // a signed-out device must stop announcing your messages
     await api('/logout', { method: 'POST' }).catch(() => {});
     onLogout();
   }
@@ -159,6 +167,7 @@ export default function Chat({ me, onLogout }) {
 
   const unreadPeople = Object.keys(unread).length;
   const quiet = mine.availability === 'dnd';
+  quietRef.current = quiet;
   // The unread count in the tab title is the one thing that calls for attention, so do not disturb silences it.
   useEffect(() => { document.title = unreadPeople && !quiet ? `(${unreadPeople}) SecureChat` : 'SecureChat'; }, [unreadPeople, quiet]);
   const shown = users
@@ -222,6 +231,7 @@ export default function Chat({ me, onLogout }) {
                 <input type="checkbox" checked={receipts} onChange={(e) => { localStorage.setItem('receipts', e.target.checked ? 'on' : 'off'); setReceipts(e.target.checked); }} /></label>
               <label className="setting"><span>🔑 Keep me signed in<small>Only on your own device. Lasts until 12 hours after you signed in.</small></span>
                 <input type="checkbox" checked={kept} onChange={(e) => keepSignedIn(e.target.checked)} /></label>
+              <NotifySettings username={me.username} socket={socket.current} quiet={quiet} />
               <div className="setting"><span>🌗 Light or dark</span><ThemeButton className="tool sun" /></div>
               <button className="wide" onClick={logout}>Sign out</button>
             </div>}

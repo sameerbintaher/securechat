@@ -153,7 +153,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   async function post(payload, { to = peer, at = 0, seconds = timer, single = false } = {}) {
     const body = { ...payload, ...(seconds && !isControl(payload) && { ttl: seconds }), ...(single && { once: true }) };
     const envelope = C.encryptMessage(me, to, body, at || undefined);
-    const res = await socket.timeout(8000).emitWithAck('send', envelope, { ttl: body.ttl || 0, once: single, later: !!at });
+    const res = await socket.timeout(8000).emitWithAck('send', envelope, { ttl: body.ttl || 0, once: single, later: !!at, quiet: isControl(payload) });
     if (res.error) throw new Error(res.error);
     setStatus('');
     return envelope.id;

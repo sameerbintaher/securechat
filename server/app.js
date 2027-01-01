@@ -7,9 +7,10 @@ import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import sodium from 'libsodium-wrappers-sumo';
-import { User, Session, Invite, Message, File, Photo, Report } from './models.js';
+import { User, Session, Invite, Message, File, Photo, Report, PushSub } from './models.js';
 import { profileRoutes, card } from './profiles.js';
 import { presenceSocket } from './presence.js';
+import { createPush } from './push.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
 import { messageRoutes, messageSocket, deliverDue, TIMERS } from './messages.js';
 import { createInvite, removeAccount } from './accounts.js';
@@ -29,7 +30,7 @@ const Register = z.strictObject({
   keyBundle: z.strictObject({ nonce: b64(24), ct: text(600) }),
 });
 const Login = z.strictObject({ username, authKey: b64(32) });
-export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername, scheduleMs = 10_000 }) {
+export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername, scheduleMs = 10_000, pushSend }) {
   await sodium.ready;
   const app = express();
   const server = http.createServer(app);
@@ -46,6 +47,8 @@ export async function createServer({ origin, secret, production = false, staticD
         scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
         styleSrc: ["'self'"],
         imgSrc: ["'self'", 'blob:'],
+        manifestSrc: ["'self'"],
+        workerSrc: ["'self'"],
         connectSrc: ["'self'"],
         baseUri: ["'none'"],
         formAction: ["'none'"],
@@ -166,6 +169,8 @@ export async function createServer({ origin, secret, production = false, staticD
     res.json({ ok: true });
   });
 
+  const push = createPush({ secret, origin, send: pushSend });
+  push.routes(api, { auth });
   messageRoutes(api, { auth, adminOnly });
 
   api.post('/files', auth, express.raw({ type: 'application/octet-stream', limit: MAX_FILE + 64 }), async (req, res) => {
@@ -216,13 +221,13 @@ export async function createServer({ origin, secret, production = false, staticD
   io.on('connection', (socket) => {
     socket.join([`user:${socket.data.username}`, `session:${socket.data.tokenHash}`]);
     presenceSocket(io, socket);
-    messageSocket(io, socket);
+    messageSocket(io, socket, push.notify);
   });
 
-  const due = setInterval(() => deliverDue(io).catch(() => {}), scheduleMs);
+  const due = setInterval(() => deliverDue(io, push.notify).catch(() => {}), scheduleMs);
   due.unref();
   server.on('close', () => clearInterval(due));
 
-  await Promise.all([User, Session, Invite, Message, File, Photo, Report].map((m) => m.init()));
+  await Promise.all([User, Session, Invite, Message, File, Photo, Report, PushSub].map((m) => m.init()));
   return { app, server, io };
 }
