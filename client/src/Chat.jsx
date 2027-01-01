@@ -4,7 +4,8 @@ import { isControl } from '../../shared/thread.js';
 import { api } from './api.js';
 import Admin from './Admin.jsx';
 import Profile from './Profile.jsx';
-import { lastSeenText } from './presence.js';
+import { lastSeenText, statusOf, stateOf, watchIdle, device, ACTIVITY } from './presence.js';
+import StatusPicker from './StatusPicker.jsx';
 import { Icon, Avatar, ThemeButton } from './ui.jsx';
 import Buddy from './Buddy.jsx';
 import Conversation, { read, receiptsOn } from './Conversation.jsx';
@@ -26,6 +27,8 @@ export default function Chat({ me, onLogout }) {
   const [viewing, setViewing] = useState(''); // username whose profile is open
   const [version, setVersion] = useState(0); // bumps when any profile or presence changes
   const [mine, setMine] = useState({ avatar: 0 });
+  const [doing, setDoing] = useState({}); // who is typing or uploading to you right now
+  const [devices, setDevices] = useState([]);
   // A QR code or shared link opens that profile once you have signed in.
   const linked = useRef(new URLSearchParams(location.search).get('user'));
   const searchBox = useRef(null);
@@ -42,12 +45,29 @@ export default function Chat({ me, onLogout }) {
     loadUsers();
     loadMine();
     if (/^[a-z0-9_]{3,24}$/.test(linked.current || '')) setViewing(linked.current);
-    const s = io({ transports: ['websocket'] });
+    const s = io({ transports: ['websocket'], auth: { device: device() } });
     socket.current = s;
-    s.on('connect', () => setStatus(''));
-    s.on('disconnect', () => setStatus('Disconnected'));
+    const idle = watchIdle((value) => s.emit('idle', value));
+    const expire = {};
+    const show = (from, kind) => {
+      clearTimeout(expire[from]);
+      setDoing(({ [from]: _, ...rest }) => (kind === 'none' ? rest : { ...rest, [from]: kind }));
+      // If the other side vanishes mid-sentence, the indicator still goes away.
+      if (kind !== 'none') expire[from] = setTimeout(() => show(from, 'none'), 6000);
+    };
+    // A browser may freeze a page you have left instead of closing it, so say goodbye ourselves.
+    const leave = () => s.disconnect();
+    const back = () => { if (!s.connected) s.connect(); };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', back);
+    s.on('activity', ({ from, kind }) => show(from, kind));
+    s.on('devices', setDevices);
+    // Anything missed while disconnected is fetched again.
+    s.on('connect', () => { setStatus(''); loadUsers(); loadMine(); if (idle.current()) s.emit('idle', true); });
+    s.on('disconnect', () => { setStatus('Disconnected'); setDoing({}); setDevices([]); });
     s.on('connect_error', (e) => setStatus(e.message));
     s.on('message', (e) => {
+      if (e.from !== me.username) show(e.from, 'none');
       if (e.from === me.username || peerRef.current?.username === e.from) return; // the open chat handles its own
       s.emit('delivered', [e.id], () => {});
       const from = usersRef.current.find((u) => u.username === e.from);
@@ -55,8 +75,8 @@ export default function Chat({ me, onLogout }) {
       if (!from || !isControl(read(me, from, e).body)) setUnread((u) => ({ ...u, [e.from]: (u[e.from] || 0) + 1 }));
       loadUsers();
     });
-    s.on('presence', ({ username, online, lastSeen }) => {
-      setUsers((list) => list.map((u) => u.username === username ? { ...u, online, lastSeen } : u));
+    s.on('presence', ({ username, ...change }) => {
+      setUsers((list) => list.map((u) => u.username === username ? { ...u, ...change } : u));
       if (username !== me.username) setVersion((v) => v + 1);
     });
     s.on('profile', ({ username }) => {
@@ -66,7 +86,7 @@ export default function Chat({ me, onLogout }) {
     });
     // "Last seen 3 min ago" has to keep counting.
     const tick = setInterval(() => setUsers((list) => [...list]), 60_000);
-    return () => { clearInterval(tick); s.close(); };
+    return () => { clearInterval(tick); idle.stop(); window.removeEventListener('pagehide', leave); window.removeEventListener('pageshow', back); Object.values(expire).forEach(clearTimeout); s.close(); };
   }, []);
 
   const toLatest = () => { const list = document.querySelector('.messages'); if (list) list.scrollTop = list.scrollHeight; };
@@ -81,6 +101,9 @@ export default function Chat({ me, onLogout }) {
       root.style.setProperty('--app-height', view.height + 'px');
       root.style.setProperty('--app-top', view.offsetTop + 'px');
       toLatest();
+      // Forms need the same care as the chat: keep the box being typed in above the keyboard.
+      const typing = document.activeElement;
+      if (typing?.closest('.scroll')) typing.scrollIntoView({ block: 'center' });
     };
     fit();
     view.addEventListener('resize', fit);
@@ -122,12 +145,15 @@ export default function Chat({ me, onLogout }) {
   }
 
   const unreadPeople = Object.keys(unread).length;
+  const quiet = mine.availability === 'dnd';
+  // The unread count in the tab title is the one thing that calls for attention, so do not disturb silences it.
+  useEffect(() => { document.title = unreadPeople && !quiet ? `(${unreadPeople}) SecureChat` : 'SecureChat'; }, [unreadPeople, quiet]);
   const shown = users
     .filter((u) => `${u.username} ${u.displayName || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
     .sort((a, b) => (unread[b.username] ? 1 : 0) - (unread[a.username] ? 1 : 0));
 
   return (
-    <div className={'chat' + (peer || showAdmin || viewing || showSaved ? ' open' : '')}>
+    <div className={'chat' + (peer || showAdmin || viewing || showSaved ? ' open' : '') + (quiet ? ' quiet' : '')}>
       <aside>
         <header>
           <button className="plain" onClick={openMe} aria-label="Your profile"><Avatar name={me.username} v={mine.avatar} /></button>
@@ -149,9 +175,9 @@ export default function Chat({ me, onLogout }) {
             const n = unread[u.username];
             return <div key={u.username} className={'item' + (peer?.username === u.username ? ' active' : '') + (n ? ' unread' : '')}>
               <button className="contact" onClick={() => select(u)}>
-                <span className="face"><Avatar name={u.username} v={u.avatar} />{u.online && <span className="live" />}</span>
+                <span className="face"><Avatar name={u.username} v={u.avatar} />{u.online && <span className={'live ' + stateOf(u)} title={lastSeenText(u)} />}</span>
                 <span className="title"><b>{nameOf(u)}</b>
-                  <small><i className="mark-dot" />{n ? <>New chat <span className="badge">{n}</span></> : <span className="clip">{memory.current.drafts[u.username]?.trim() && u.username !== peer?.username ? 'Draft: ' + memory.current.drafts[u.username] : u.status || lastSeenText(u) || 'Tap to chat'}</span>}</small></span>
+                  <small><i className="mark-dot" />{doing[u.username] ? <span className="clip doing">{ACTIVITY[doing[u.username]]}</span> : n ? <>New chat <span className="badge">{n}</span></> : <span className="clip">{memory.current.drafts[u.username]?.trim() && u.username !== peer?.username ? 'Draft: ' + memory.current.drafts[u.username] : statusOf(u) || lastSeenText(u) || 'Tap to chat'}</span>}</small></span>
               </button>
               <button className="tool faint" onClick={() => select(u, true)} title="Safety number" aria-label={`Safety number with ${u.username}`}><Icon name="shield" /></button>
             </div>;
@@ -170,6 +196,7 @@ export default function Chat({ me, onLogout }) {
         : viewing ? <Profile key={viewing} username={viewing} version={version} onClose={close}
             onMessage={(name) => { const u = users.find((x) => x.username === name); if (u) select(u); }}>
             {viewing === me.username && <div className="me-settings">
+              <StatusPicker mine={mine} devices={devices} currentId={socket.current?.id} onSaved={loadMine} />
               <button className="setting" onClick={openSaved}><span>Saved messages</span><Icon name="star" /></button>
               <label className="setting"><span>Read receipts<small>Let others see when you have read their messages</small></span>
                 <input type="checkbox" checked={receipts} onChange={(e) => { localStorage.setItem('receipts', e.target.checked ? 'on' : 'off'); setReceipts(e.target.checked); }} /></label>
@@ -184,7 +211,7 @@ export default function Chat({ me, onLogout }) {
           <p className="note">Only the two of you can read it.</p>
         </div>
         : <Conversation key={peer.username} me={me} peer={current} users={users} socket={socket.current} memory={memory.current}
-            startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} />}
+            activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} />}
         {status && <div className="banner">{status}</div>}
       </main>
     </div>

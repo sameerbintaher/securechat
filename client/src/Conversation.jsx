@@ -3,10 +3,10 @@ import * as C from '../../shared/crypto.js';
 import { buildThread, isControl } from '../../shared/thread.js';
 import { api } from './api.js';
 import { Icon, Avatar } from './ui.jsx';
-import { lastSeenText } from './presence.js';
+import { lastSeenText, stateOf, statusOf, ACTIVITY } from './presence.js';
 import Rich from './Rich.jsx';
 import { burst } from './fx.js';
-import { Attachment, Sticker, StickerImage, STICKERS } from './Media.jsx';
+import { Attachment, Viewer, isPicture, Sticker, StickerImage, STICKERS } from './Media.jsx';
 import { MAX_FILE, uploadFile, fetchFile, customStickers, saveStickers, makeSticker, dataBytes } from './media.js';
 
 const QUICK = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
@@ -34,13 +34,16 @@ function keyChanged(me, u) {
 }
 export const receiptsOn = () => { try { return localStorage.getItem('receipts') !== 'off'; } catch { return true; } };
 
+// Which pictures have already been opened in this browser (message ids only).
+const openedList = (me) => { try { return JSON.parse(localStorage.getItem('opened:' + me)) || []; } catch { return []; } };
+
 export function read(me, peer, e) {
   try { return { ...e, body: C.decryptMessage(me, peer, e) }; }
   catch { return { ...e, body: { text: '⚠ This message failed verification' }, bad: true }; }
 }
 
 // drafts and timers live in memory only, like the keys.
-export default function Conversation({ me, peer, users, socket, memory, startWithNumber, onBack, onProfile }) {
+export default function Conversation({ me, peer, users, socket, memory, activity, startWithNumber, onBack, onProfile }) {
   const name = peer.displayName || peer.username;
   const [events, setEvents] = useState(new Map());
   const [scheduled, setScheduled] = useState([]);
@@ -64,8 +67,19 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
   const [mine, setMine] = useState(customStickers);
   const [, setTick] = useState(0);
   const list = useRef(null);
+  const [opened, setOpened] = useState(() => new Set(openedList(me.username)));
+  const [full, setFull] = useState(null); // picture shown full screen
   const input = useRef(null);
   const changed = keyChanged(me.username, peer);
+  const told = useRef({ kind: 'none', at: 0 });
+  // Tells the other person what you are doing, at most every three seconds.
+  const signal = (kind) => {
+    const last = told.current;
+    if (!socket.connected || (kind === last.kind && (kind === 'none' || Date.now() - last.at < 3000))) return;
+    told.current = { kind, at: Date.now() };
+    socket.emit('activity', { to: peer.username, kind });
+  };
+  useEffect(() => () => signal('none'), []);
 
   memory.drafts[peer.username] = editing ? memory.drafts[peer.username] : draft;
   memory.timers[peer.username] = timer;
@@ -166,6 +180,7 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
         setEditing(null);
         setDraft(memory.drafts[peer.username] || '');
       } else {
+        signal('none');
         await compose({ text: words });
         burst(document.querySelector('.composer .send'), ['✨', '💬', '💛']);
         setDraft('');
@@ -176,11 +191,15 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
 
   async function sendBytes(bytes, fileName, extra = {}) {
     if (bytes.length > MAX_FILE) return setStatus('Files are limited to 10 MB');
+    // A scheduled upload is nobody else's business yet.
+    const busy = sendAt ? null : setInterval(() => signal('uploading'), 3000);
+    if (busy) signal('uploading');
     try {
       setStatus('Encrypting and uploading…');
       await compose({ file: await uploadFile(peer.username, bytes, fileName, sendAt ? 0 : timer, once), ...extra });
       setPanel('');
     } catch (e) { setStatus('Not sent: ' + e.message); }
+    finally { clearInterval(busy); signal('none'); }
   }
   const attach = async (ev) => {
     const file = ev.target.files[0];
@@ -276,12 +295,21 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
   const chosen = selected ? [...selected].map(find).filter(Boolean) : [];
   const act = (fn) => () => { setMenu(null); fn(); };
 
+  function openPicture(m) {
+    if (selected) return toggle(m.id);
+    const next = [...new Set([...opened, m.id])].slice(-1000);
+    try { localStorage.setItem('opened:' + me.username, JSON.stringify(next)); } catch { /* private mode: covered again next time */ }
+    setOpened(new Set(next));
+    setFull(m.body.file);
+  }
+
   function content(m) {
     const theirs = m.from !== me.username;
     if (m.body.once || m.once) return theirs
       ? <button className="file" onClick={() => setViewing(m)}><Icon name="lock" /><span>View once<small>Tap to open. It is deleted when you close it.</small></span></button>
       : <span className="muted"><Icon name="lock" /> View once message</span>;
-    if (m.body.file) return <Attachment body={m.body} onError={setStatus} />;
+    if (m.body.file) return <Attachment body={m.body} onError={setStatus}
+      covered={theirs && isPicture(m.body) && !opened.has(m.id)} onOpen={isPicture(m.body) ? () => openPicture(m) : undefined} />;
     if (m.body.sticker) return <Sticker id={m.body.sticker} />;
     return <Rich text={String(m.body.text)} />;
   }
@@ -294,8 +322,8 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
       </> : <>
         <button className="tool back" onClick={onBack} aria-label="Back"><Icon name="back" /></button>
         <button className="who-button" onClick={onProfile} aria-label="View profile">
-          <span className="face"><Avatar name={peer.username} v={peer.avatar} />{peer.online && <span className="live" />}</span>
-          <span className="title"><b>{name}</b><small><Icon name="lock" />{lastSeenText(peer) || 'Encrypted'}</small></span>
+          <span className="face"><Avatar name={peer.username} v={peer.avatar} />{peer.online && <span className={'live ' + stateOf(peer)} />}</span>
+          <span className="title"><b>{name}</b><small className={activity ? 'doing' : ''} title={statusOf(peer)}><Icon name="lock" />{ACTIVITY[activity] || lastSeenText(peer) || 'Encrypted'}</small></span>
         </button>
         <button className={'tool' + (showNumber ? ' on' : '')} onClick={() => setShowNumber(!showNumber)} title="Safety number" aria-label="Safety number"><Icon name="shield" /></button>
       </>}
@@ -352,6 +380,7 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
       })}
     </div>
 
+    {activity && <div className="activity" role="status"><span className="dots3"><i /><i /><i /></span>{name} is {activity === 'typing' ? 'typing' : 'sending a file'}</div>}
     {scheduled.length > 0 && <div className="scheduled">
       <button className="link" onClick={() => setShowScheduled(!showScheduled)}>🕒 {scheduled.length} scheduled</button>
       {showScheduled && scheduled.map((m) => <div key={m.id}>
@@ -379,7 +408,8 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
       </div>}
       <form className="composer" onSubmit={submit}>
         <button type="button" className={'tool' + (panel === 'more' ? ' on' : '')} onClick={() => setPanel(panel === 'more' ? '' : 'more')} aria-label="More options"><Icon name="plus" /></button>
-        <textarea ref={input} rows={Math.min(5, draft.split('\n').length)} value={draft} onChange={(e) => setDraft(e.target.value)}
+        <textarea ref={input} rows={Math.min(5, draft.split('\n').length)} value={draft} onChange={(e) => { setDraft(e.target.value); signal(e.target.value.trim() && !editing ? 'typing' : 'none'); }}
+          onBlur={() => signal('none')}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) submit(e); }}
           placeholder="Send a chat" aria-label="Message" maxLength={4000} disabled={changed} />
         <button type="button" className={'tool' + (panel === 'emoji' || panel === 'stickers' ? ' on' : '')} onClick={() => setPanel(panel === 'emoji' || panel === 'stickers' ? '' : 'emoji')} aria-label="Emoji and stickers"><Icon name="smile" /></button>
@@ -451,6 +481,8 @@ export default function Conversation({ me, peer, users, socket, memory, startWit
         <div className="actions"><button type="button" className="glass" onClick={() => setReporting(null)}>Cancel</button><button className="danger">Send report</button></div>
       </form>
     </div>}
+
+    {full && <Viewer file={full} onClose={() => setFull(null)} onError={setStatus} />}
 
     {viewing && <div className="sheet">
       <div className="card once">

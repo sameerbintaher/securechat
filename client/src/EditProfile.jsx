@@ -67,25 +67,35 @@ export default function EditProfile({ data, onSaved, onReload, onClose }) {
         <p className="notice">Your profile is <b>not</b> end-to-end encrypted. The server can read it, so only add what you are happy to store there.</p>
 
         <h3>About you</h3>
+        <div className="group">
         {field('displayName', 'Display name', { maxLength: 40, placeholder: data.username, autoComplete: 'name' })}
         <label className="field"><span>Username</span><input value={'@' + data.username} disabled /></label>
-        <label className="field"><span>Bio</span><textarea value={form.bio} onChange={(e) => set('bio', e.target.value)} maxLength={300} rows={3} /></label>
+        <label className="field"><span>Bio</span><textarea value={form.bio} onChange={(e) => set('bio', e.target.value)} maxLength={300} rows={2} placeholder="A few words about you" /></label>
         {field('status', 'Custom status', { maxLength: 80, placeholder: '🎧 Listening to music' })}
         {field('birthday', 'Birthday', { type: 'date' })}
-        {field('location', 'Location', { maxLength: 80 })}
+        {field('location', 'Location', { maxLength: 80, placeholder: 'City' })}
+        </div>
 
         <h3>Contact</h3>
-        {field('phone', 'Phone', { type: 'tel', maxLength: 24, autoComplete: 'tel' })}
-        {field('email', 'Email', { type: 'email', maxLength: 120, autoComplete: 'email' })}
+        <div className="group">
+        {field('phone', 'Phone', { type: 'tel', maxLength: 24, autoComplete: 'tel', placeholder: '+880…' })}
+        {field('email', 'Email', { type: 'email', maxLength: 120, autoComplete: 'email', placeholder: 'you@example.com', autoCapitalize: 'none' })}
+        </div>
 
         <h3>Websites</h3>
-        {[0, 1, 2].map((i) => <input key={i} className="solo" value={form.websites[i] || ''} placeholder="example.com" inputMode="url" maxLength={190} aria-label={`Website ${i + 1}`}
-          onChange={(e) => set('websites', Object.assign([...Array(3)].map((_, j) => form.websites[j] || ''), { [i]: e.target.value }))} />)}
+        <div className="group">
+          {/* One empty box at a time keeps the form short. */}
+          {[0, 1, 2].slice(0, Math.min(3, form.websites.filter(Boolean).length + 1)).map((i) => <label key={i} className="field"><span>Link {i + 1}</span>
+            <input value={form.websites[i] || ''} placeholder="example.com" inputMode="url" autoCapitalize="none" maxLength={190}
+              onChange={(e) => set('websites', Object.assign([...Array(3)].map((_, j) => form.websites[j] || ''), { [i]: e.target.value }))} /></label>)}
+        </div>
 
         <h3>Social</h3>
+        <div className="group">
         {Object.keys(form.social).map((key) => <label key={key} className="field"><span>{SOCIAL_LABELS[key]}</span>
           <input value={form.social[key]} placeholder="username" autoCapitalize="none" maxLength={50}
             onChange={(e) => set('social', { ...form.social, [key]: e.target.value.replace(/^@/, '') })} /></label>)}
+        </div>
 
         <h3>Colour</h3>
         <div className="swatches">

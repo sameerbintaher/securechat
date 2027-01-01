@@ -47,6 +47,9 @@ Edits, reactions and pins are sent as encrypted messages, so the server cannot r
 - **Link previews** show only the address; nothing is fetched. **Translation** appears only in browsers with a built-in on-device translator.
 - Drafts and timer settings are kept in memory and reset on reload.
 
+## Presence
+Online, idle, device type, typing and upload signals pass through the server, which can see them. They are relayed live and not stored (only "last seen" is). Turning off "Show online status" hides all of them; availability and custom status still show, because you set those on purpose. "Do not disturb" tells others and hides the unread count in your tab title. The app has no push notifications or sounds.
+
 ## Not included
 Password change or reset, group chat, calls, history beyond the latest 500 messages (including edits and reactions) per conversation, GIF search, notifications.
 

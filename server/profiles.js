@@ -24,16 +24,31 @@ const blank = {
   social: { instagram: '', x: '', github: '', linkedin: '', youtube: '' },
   accent: 'yellow', visibility: 'members', showPresence: true,
 };
-const full = (u) => ({ ...blank, ...u.profile });
+// A custom status with a time limit reads as empty once it runs out.
+const full = (u) => ({ ...blank, ...u.profile, ...(u.statusUntil && u.statusUntil <= new Date() && { status: '' }) });
+
+const Status = z.strictObject({
+  availability: z.enum(['available', 'busy', 'away', 'dnd']).optional(),
+  text: line(80).optional(),
+  minutes: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(240), z.literal(1440)]).optional(),
+});
 
 const Name = z.string().regex(/^[a-z0-9_]{3,24}$/);
 const Kind = z.enum(['avatar', 'cover']);
 const MAX_PHOTO = 400 * 1024;
 
 export function presence(io, u) {
-  if (!full(u).showPresence) return { online: false, lastSeen: null };
-  const online = !!io.sockets.adapter.rooms.get(`user:${u.username}`)?.size;
-  return { online, lastSeen: online ? null : u.lastSeen || null };
+  // Availability is something you choose to announce, so it shows even when online status is hidden.
+  const availability = u.availability || 'available';
+  if (!full(u).showPresence) return { online: false, lastSeen: null, state: 'offline', devices: [], availability };
+  const sockets = [...io.sockets.adapter.rooms.get(`user:${u.username}`) || []].map((id) => io.sockets.sockets.get(id)).filter(Boolean);
+  const online = sockets.length > 0;
+  return {
+    online, availability,
+    lastSeen: online ? null : u.lastSeen || null,
+    state: !online ? 'offline' : sockets.every((s) => s.data.idle) ? 'idle' : 'active',
+    devices: [...new Set(sockets.map((s) => s.data.device))],
+  };
 }
 
 // What one member may see of another in the contact list.
@@ -42,7 +57,7 @@ export function card(io, u) {
   const open = p.visibility === 'members';
   return {
     username: u.username, displayName: p.displayName, avatar: u.avatarVersion || 0,
-    status: open ? p.status : '', ...presence(io, u),
+    status: open ? p.status : '', statusUntil: open ? u.statusUntil || null : null, ...presence(io, u),
   };
 }
 
@@ -69,9 +84,22 @@ export function profileRoutes(api, { auth, getIo }) {
 
   api.put('/profile', auth, async (req, res) => {
     const profile = Profile.parse(req.body);
-    const u = await User.findOneAndUpdate({ username: req.user }, { profile }, { returnDocument: 'after' }).lean();
+    const before = await User.findOne({ username: req.user }).lean();
+    // A status typed here has no time limit.
+    const changes = { profile, ...(before && full(before).status !== profile.status && { statusUntil: null }) };
+    const u = await User.findOneAndUpdate({ username: req.user }, changes, { returnDocument: 'after' }).lean();
     getIo().emit('profile', { username: req.user });
     res.json(view(getIo(), u, req.user));
+  });
+
+  api.put('/status', auth, async (req, res) => {
+    const { availability, text, minutes } = Status.parse(req.body);
+    await User.updateOne({ username: req.user }, {
+      ...(availability && { availability }),
+      ...(text !== undefined && { 'profile.status': text, statusUntil: text && minutes ? new Date(Date.now() + minutes * 60_000) : null }),
+    });
+    getIo().emit('profile', { username: req.user });
+    res.json({ ok: true });
   });
 
   // The browser crops and re-encodes photos first, which also strips camera metadata such as GPS.

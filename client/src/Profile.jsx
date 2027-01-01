@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Icon, Avatar, photoUrl } from './ui.jsx';
-import { lastSeenText } from './presence.js';
+import { lastSeenText, stateOf, statusOf } from './presence.js';
 import EditProfile from './EditProfile.jsx';
 import QR from './QR.jsx';
 
@@ -36,10 +36,10 @@ export default function Profile({ username, version, onClose, onMessage, childre
       {error && <p className="hint error">{error}</p>}
       {data && <div className={'person accent-' + data.accent}>
         <div className="cover">{data.cover > 0 && <img src={photoUrl(username, 'cover', data.cover)} alt="" />}</div>
-        <div className="face"><Avatar name={username} v={data.avatar} />{data.online && <span className="live" title="Online" />}</div>
+        <div className="face"><Avatar name={username} v={data.avatar} />{data.online && <span className={'live ' + stateOf(data)} title={lastSeenText(data)} />}</div>
         <h2>{data.displayName || username}</h2>
         <p className="handle">@{username}{lastSeenText(data) && ' · ' + lastSeenText(data)}</p>
-        {data.status && <p className="status">{data.status}</p>}
+        {statusOf(data) && <p className="status">{statusOf(data)}</p>}
         <div className="actions">
           {data.own ? <button onClick={() => setEditing(true)}>Edit profile</button> : <button onClick={() => onMessage(username)}>Message</button>}
         </div>

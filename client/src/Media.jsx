@@ -44,16 +44,42 @@ function Card({ file, onError }) {
   </button>;
 }
 
-function Picture({ file, sticker, onError }) {
+export const isPicture = (body) => !!body.file && !body.sticker && /\.(gif|png|jpe?g|webp)$/i.test(body.file.name);
+
+function Picture({ file, sticker, onError, onOpen }) {
   const { url, plain, failed } = useBlobUrl(() => fetchFile(file), file.fileId);
   if (plain) return <Card file={file} onError={onError} />;
   if (failed) return <span>⚠ Picture unavailable</span>;
-  return url ? <img className={sticker ? 'sent-sticker' : 'picture'} src={url} alt={String(file.name)} /> : <span className="loading">Loading…</span>;
+  if (!url) return <span className="loading">Loading…</span>;
+  const img = <img className={sticker ? 'sent-sticker' : 'picture'} src={url} alt={String(file.name)} />;
+  return onOpen && !sticker ? <button className="open-picture" onClick={onOpen} aria-label="View full screen">{img}</button> : img;
 }
 
-export function Attachment({ body, onError }) {
+// covered: nothing is downloaded or shown until the person clicks.
+export function Attachment({ body, onError, covered, onOpen }) {
   const { file, sticker } = body;
-  return sticker || /\.(gif|png|jpe?g|webp)$/i.test(file.name)
-    ? <Picture file={file} sticker={sticker} onError={onError} />
+  if (covered) return <button className="file cover-card" onClick={onOpen}>
+    <Icon name="image" /><span>Click to view<small>{/\.gif$/i.test(file.name) ? 'GIF' : 'Photo'} · {size(Number(file.size) || 0)}</small></span>
+  </button>;
+  return sticker || isPicture(body)
+    ? <Picture file={file} sticker={sticker} onError={onError} onOpen={onOpen} />
     : <Card file={file} onError={onError} />;
+}
+
+export function Viewer({ file, onClose, onError }) {
+  const { url, plain, failed } = useBlobUrl(() => fetchFile(file), file.fileId);
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, []);
+  return <div className="viewer" role="dialog" aria-label="Picture" onClick={onClose}>
+    {url ? <img src={url} alt={String(file.name)} onClick={(e) => e.stopPropagation()} />
+      : plain ? <div onClick={(e) => e.stopPropagation()}><Card file={file} onError={onError} /></div>
+      : <p>{failed ? '⚠ Picture unavailable' : 'Opening…'}</p>}
+    <div className="viewer-actions">
+      {url && <button onClick={(e) => { e.stopPropagation(); download(file).catch(() => onError('Could not download that file')); }}>Download</button>}
+      <button onClick={onClose}>Close</button>
+    </div>
+  </div>;
 }

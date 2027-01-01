@@ -8,7 +8,8 @@ import { Server } from 'socket.io';
 import { z } from 'zod';
 import sodium from 'libsodium-wrappers-sumo';
 import { User, Session, Invite, Message, File, Photo, Report } from './models.js';
-import { profileRoutes, card, presence } from './profiles.js';
+import { profileRoutes, card } from './profiles.js';
+import { presenceSocket } from './presence.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
 import { messageRoutes, messageSocket, deliverDue, TIMERS } from './messages.js';
 import { createInvite, removeAccount } from './accounts.js';
@@ -196,18 +197,8 @@ export async function createServer({ origin, secret, production = false, staticD
     next();
   });
   io.on('connection', (socket) => {
-    const me = socket.data.username;
-    socket.join([`user:${me}`, `session:${socket.data.tokenHash}`]);
-    const announce = async (changes) => {
-      try {
-        const u = await User.findOneAndUpdate({ username: me }, changes, { returnDocument: 'after' }).lean();
-        if (u) io.emit('presence', { username: me, ...presence(io, u) });
-      } catch { /* the server is shutting down */ }
-    };
-    announce({});
-    socket.on('disconnect', () => {
-      if (!io.sockets.adapter.rooms.get(`user:${me}`)?.size) announce({ lastSeen: new Date() });
-    });
+    socket.join([`user:${socket.data.username}`, `session:${socket.data.tokenHash}`]);
+    presenceSocket(io, socket);
     messageSocket(io, socket);
   });
 

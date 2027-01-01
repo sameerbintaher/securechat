@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import * as C from '../shared/crypto.js';
 import { createServer } from '../server/app.js';
-import { Invite, Message, Photo } from '../server/models.js';
+import { Invite, Message, Photo, User } from '../server/models.js';
 import { sha256 } from '../server/security.js';
 
 const url = process.env.TEST_MONGO_URL;
@@ -177,6 +177,54 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
 
     await send('DELETE', '/admin/users/erin', bob.cookie);
     assert.equal(await Photo.countDocuments({ username: 'erin' }), 0);
+  });
+
+  await t.test('presence: idle, devices, typing, availability and timed status', async () => {
+    const join2 = async (name) => register(name, (await (await call('/admin/invites', { cookie: bob.cookie, body: {} })).json()).code);
+    const kim = await join2('kim'), lee = await join2('lee');
+    const join = (who, device) => new Promise((resolve, reject) => {
+      const s = io(base, { transports: ['websocket'], extraHeaders: { origin, cookie: who.cookie }, auth: { device } });
+      s.once('connect', () => resolve(s)).once('connect_error', reject);
+    });
+    const next = (s, event, ok = () => true) => new Promise((resolve) => {
+      const f = (x) => { if (ok(x)) { s.off(event, f); resolve(x); } };
+      s.on(event, f);
+    });
+    const watcher = await join(lee, 'computer');
+    let seen = next(watcher, 'presence', (p) => p.username === 'kim' && p.online);
+    const phone = await join(kim, 'phone');
+    assert.deepEqual((await seen).devices, ['phone']);
+
+    seen = next(watcher, 'presence', (p) => p.username === 'kim' && p.state === 'idle');
+    phone.emit('idle', true);
+    await seen;
+    const both = next(phone, 'devices', (d) => d.length === 2);
+    seen = next(watcher, 'presence', (p) => p.username === 'kim' && p.state === 'active');
+    const laptop = await join(kim, 'computer');
+    await both;
+    assert.deepEqual((await seen).devices.sort(), ['computer', 'phone'], 'one active device makes the person active');
+
+    const typing = next(watcher, 'activity');
+    phone.emit('activity', { to: 'lee', kind: 'typing' });
+    assert.deepEqual(await typing, { from: 'kim', kind: 'typing' });
+
+    const put = (body) => fetch(base + '/api/status', { method: 'PUT', headers: { origin, cookie: kim.cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await put({ availability: 'dnd', text: 'at work', minutes: 30 })).status, 200);
+    assert.equal((await put({ availability: 'invisible' })).status, 400);
+    const kimNow = async () => (await (await call('/users', { cookie: lee.cookie })).json()).find((u) => u.username === 'kim');
+    assert.deepEqual([(await kimNow()).availability, (await kimNow()).status], ['dnd', 'at work']);
+    await User.updateOne({ username: 'kim' }, { statusUntil: new Date(Date.now() - 1000) });
+    assert.equal((await kimNow()).status, '', 'expired status is gone');
+
+    // Hiding online status also silences typing.
+    await User.updateOne({ username: 'kim' }, { 'profile.showPresence': false });
+    let leaked = 0;
+    watcher.on('activity', () => leaked++);
+    phone.emit('activity', { to: 'lee', kind: 'typing' });
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(leaked, 0);
+    assert.deepEqual([(await kimNow()).online, (await kimNow()).devices], [false, []]);
+    for (const s of [watcher, phone, laptop]) s.close();
   });
 
   await t.test('message actions: delete, status, star, schedule, disappear, view once, report', async () => {

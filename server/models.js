@@ -9,6 +9,7 @@ export const User = model('User', new Schema({
   storageUsed: { type: Number, default: 0 },
   profile: Schema.Types.Mixed, // validated in profiles.js
   avatarVersion: Number, coverVersion: Number, lastSeen: Date,
+  availability: String, statusUntil: Date,
 }));
 
 export const Session = model('Session', new Schema({
