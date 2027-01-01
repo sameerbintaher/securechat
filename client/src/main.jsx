@@ -4,6 +4,7 @@ import * as C from '../../shared/crypto.js';
 import Chat from './Chat.jsx';
 import { api } from './api.js';
 import './style.css';
+import { Mark, ThemeButton } from './ui.jsx';
 
 function Login({ onLogin }) {
   const [register, setRegister] = useState(false);
@@ -42,8 +43,10 @@ function Login({ onLogin }) {
   }
 
   return (
-    <form className="login" onSubmit={submit}>
+    <div className="welcome"><ThemeButton className="tool glass corner" /><form className="login" onSubmit={submit}>
+      <Mark />
       <h1>SecureChat</h1>
+      <p className="note">{register ? 'Create your private account' : 'Private, end-to-end encrypted messaging'}</p>
       <input name="username" placeholder="Username (a-z, 0-9, _)" pattern="[A-Za-z0-9_]{3,24}" autoComplete="username" required />
       <input name="password" type="password" placeholder="Password" autoComplete={register ? 'new-password' : 'current-password'} required />
       {register && <>
@@ -56,7 +59,7 @@ function Login({ onLogin }) {
       <button type="button" className="link" onClick={() => { setRegister(!register); setError(''); }}>
         {register ? 'I already have an account' : 'I have an invite code'}
       </button>
-    </form>
+    </form></div>
   );
 }
 
