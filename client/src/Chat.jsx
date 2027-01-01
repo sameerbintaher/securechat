@@ -6,10 +6,12 @@ import Admin from './Admin.jsx';
 import Profile from './Profile.jsx';
 import { lastSeenText, statusOf, stateOf, watchIdle, device, ACTIVITY } from './presence.js';
 import StatusPicker from './StatusPicker.jsx';
-import { Icon, Avatar, ThemeButton } from './ui.jsx';
+import { Icon, Avatar, ThemeButton, Sheet } from './ui.jsx';
 import Buddy from './Buddy.jsx';
 import Conversation, { read, receiptsOn } from './Conversation.jsx';
 import Saved from './Saved.jsx';
+
+const MOODS = { available: ['😊', 'Available'], busy: ['⏳', 'Busy'], away: ['🌙', 'Away'], dnd: ['🤫', 'Do not disturb'] };
 
 export default function Chat({ me, onLogout }) {
   const [users, setUsers] = useState([]);
@@ -29,6 +31,7 @@ export default function Chat({ me, onLogout }) {
   const [mine, setMine] = useState({ avatar: 0 });
   const [doing, setDoing] = useState({}); // who is typing or uploading to you right now
   const [devices, setDevices] = useState([]);
+  const [mood, setMood] = useState(false);
   // A QR code or shared link opens that profile once you have signed in.
   const linked = useRef(new URLSearchParams(location.search).get('user'));
   const searchBox = useRef(null);
@@ -196,11 +199,18 @@ export default function Chat({ me, onLogout }) {
         : viewing ? <Profile key={viewing} username={viewing} version={version} onClose={close}
             onMessage={(name) => { const u = users.find((x) => x.username === name); if (u) select(u); }}>
             {viewing === me.username && <div className="me-settings">
-              <StatusPicker mine={mine} devices={devices} currentId={socket.current?.id} onSaved={loadMine} />
-              <button className="setting" onClick={openSaved}><span>Saved messages</span><Icon name="star" /></button>
-              <label className="setting"><span>Read receipts<small>Let others see when you have read their messages</small></span>
+              <button className="mood" onClick={() => setMood(true)}>
+                <i aria-hidden="true">{MOODS[mine.availability || 'available'][0]}</i>
+                <span>{statusOf(mine) || 'What are you up to?'}<small>{MOODS[mine.availability || 'available'][1]} · tap to change</small></span>
+              </button>
+              {mood && <Sheet label="Your mood" onClose={() => setMood(false)}>
+                <StatusPicker mine={mine} devices={devices} currentId={socket.current?.id} onSaved={loadMine} />
+                <button className="glass" onClick={() => setMood(false)}>Done</button>
+              </Sheet>}
+              <button className="setting" onClick={openSaved}><span>⭐ Saved messages</span><Icon name="star" /></button>
+              <label className="setting"><span>👀 Read receipts<small>Let others see when you have read their messages</small></span>
                 <input type="checkbox" checked={receipts} onChange={(e) => { localStorage.setItem('receipts', e.target.checked ? 'on' : 'off'); setReceipts(e.target.checked); }} /></label>
-              <div className="setting"><span>Light or dark</span><ThemeButton className="tool sun" /></div>
+              <div className="setting"><span>🌗 Light or dark</span><ThemeButton className="tool sun" /></div>
               <button className="wide" onClick={logout}>Sign out</button>
             </div>}
           </Profile>

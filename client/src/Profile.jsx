@@ -4,12 +4,17 @@ import { Icon, Avatar, photoUrl } from './ui.jsx';
 import { lastSeenText, stateOf, statusOf } from './presence.js';
 import EditProfile from './EditProfile.jsx';
 import QR from './QR.jsx';
+import { birthdayLabel, daysUntilBirthday } from './birthday.js';
+import { burst } from './fx.js';
 
 const SOCIAL = {
   instagram: ['Instagram', 'https://instagram.com/'], x: ['X', 'https://x.com/'], github: ['GitHub', 'https://github.com/'],
   linkedin: ['LinkedIn', 'https://linkedin.com/in/'], youtube: ['YouTube', 'https://youtube.com/@'],
 };
-const date = (d) => new Date(d + 'T00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+const ICONS = { instagram: '📸', x: '✖️', github: '🐙', linkedin: '💼', youtube: '▶️' };
+const countdown = (n) => n === 0 ? 'Today! 🎉' : n === 1 ? 'Tomorrow 🎈' : `in ${n} days`;
+
+const Tile = ({ icon, label, children }) => <div><i aria-hidden="true">{icon}</i><dt>{label}</dt><dd>{children}</dd></div>;
 
 // version changes whenever anyone's profile or presence changes, so the page stays current.
 export default function Profile({ username, version, onClose, onMessage, children }) {
@@ -34,26 +39,31 @@ export default function Profile({ username, version, onClose, onMessage, childre
     </header>
     <div className="scroll">
       {error && <p className="hint error">{error}</p>}
-      {data && <div className={'person accent-' + data.accent}>
-        <div className="cover">{data.cover > 0 && <img src={photoUrl(username, 'cover', data.cover)} alt="" />}</div>
-        <div className="face"><Avatar name={username} v={data.avatar} />{data.online && <span className={'live ' + stateOf(data)} title={lastSeenText(data)} />}</div>
+      {data && <div className={'person view accent-' + data.accent}>
+        <div className="cover">{data.cover > 0 ? <img src={photoUrl(username, 'cover', data.cover)} alt="" />
+          : <span className="confetti-sky" aria-hidden="true"><span>✨</span><span>💛</span><span>☁️</span><span>🎈</span><span>⭐</span></span>}</div>
+        <button className="face hello" onClick={(e) => burst(e.currentTarget, ['💖', '✨', '👋'])} aria-label="Say hi">
+          <Avatar name={username} v={data.avatar} />{data.online && <span className={'live ' + stateOf(data)} title={lastSeenText(data)} />}
+        </button>
         <h2>{data.displayName || username}</h2>
         <p className="handle">@{username}{lastSeenText(data) && ' · ' + lastSeenText(data)}</p>
         {statusOf(data) && <p className="status">{statusOf(data)}</p>}
         <div className="actions">
-          {data.own ? <button onClick={() => setEditing(true)}>Edit profile</button> : <button onClick={() => onMessage(username)}>Message</button>}
+          {data.own ? <button onClick={() => setEditing(true)}>✏️ Edit profile</button> : <button onClick={() => onMessage(username)}>💬 Message</button>}
+          <button className="glass" onClick={() => setQr(true)}>🔗 Share</button>
         </div>
-        {data.private && <p className="note">This profile is private.</p>}
-        {data.own && p.visibility === 'private' && <p className="note">Your profile is private. Others see only your name and picture.</p>}
+        {data.private && <p className="note">🔒 This profile is private.</p>}
+        {data.own && p.visibility === 'private' && <p className="note">🔒 Your profile is private. Others see only your name and picture.</p>}
         {p.bio && <p className="bio">{p.bio}</p>}
         <dl>
-          {p.phone && <div><dt>Phone</dt><dd><a href={'tel:' + p.phone.replace(/[^\d+]/g, '')}>{p.phone}</a></dd></div>}
-          {p.email && <div><dt>Email</dt><dd><a href={'mailto:' + p.email}>{p.email}</a></dd></div>}
-          {p.location && <div><dt>Location</dt><dd>{p.location}</dd></div>}
-          {p.birthday && <div><dt>Birthday</dt><dd>{date(p.birthday)}</dd></div>}
-          {p.websites?.map((w) => <div key={w}><dt>Website</dt><dd><a href={w} target="_blank" rel="noopener noreferrer">{w.replace(/^https?:\/\//, '')}</a></dd></div>)}
+          {p.birthday && <Tile icon="🎂" label="Birthday">{birthdayLabel(p.birthday)}
+            <small>{countdown(daysUntilBirthday(p.birthday))}{data.own && p.hideBirthYear && ' · others don’t see the year'}</small></Tile>}
+          {p.location && <Tile icon="📍" label="Location">{p.location}</Tile>}
+          {p.phone && <Tile icon="📱" label="Phone"><a href={'tel:' + p.phone.replace(/[^\d+]/g, '')}>{p.phone}</a></Tile>}
+          {p.email && <Tile icon="💌" label="Email"><a href={'mailto:' + p.email}>{p.email}</a></Tile>}
+          {p.websites?.map((w) => <Tile key={w} icon="🌐" label="Website"><a href={w} target="_blank" rel="noopener noreferrer">{w.replace(/^https?:\/\//, '')}</a></Tile>)}
           {Object.entries(SOCIAL).map(([key, [label, base]]) => p.social?.[key] &&
-            <div key={key}><dt>{label}</dt><dd><a href={base + p.social[key]} target="_blank" rel="noopener noreferrer">{p.social[key]}</a></dd></div>)}
+            <Tile key={key} icon={ICONS[key]} label={label}><a href={base + p.social[key]} target="_blank" rel="noopener noreferrer">{p.social[key]}</a></Tile>)}
         </dl>
         {children}
       </div>}

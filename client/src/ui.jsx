@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 const paths = {
   sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400',
   moon: 'M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z',
@@ -100,4 +101,12 @@ export function ThemeButton({ className = 'tool' }) {
   return <button type="button" className={className} onClick={toggle} title={`Switch to ${next} mode`} aria-label={`Switch to ${next} mode`}>
     <Icon name={next === 'light' ? 'sun' : 'moon'} />
   </button>;
+}
+
+// A panel that slides up from the bottom. It lives on <body> so that page animations cannot trap it.
+export function Sheet({ onClose, label, className = '', children }) {
+  return createPortal(
+    <div className="sheet bottom" role="dialog" aria-label={label} onClick={onClose}>
+      <div className={'card drawer ' + className} onClick={(e) => e.stopPropagation()}>{children}</div>
+    </div>, document.body);
 }

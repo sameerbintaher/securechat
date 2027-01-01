@@ -395,8 +395,6 @@ nav button.on .icon { animation: hop .5s var(--spring); }
 .edit .group .field + .field { border-top: 1px solid var(--line); }
 .edit .group .field > span { padding: 0; font-size: .85rem; }
 .edit .group input, .edit .group textarea { min-width: 0; min-height: 46px; padding: .6rem .8rem; border-radius: 12px; background: transparent; }
-.edit .group input[type='date'] { appearance: none; -webkit-appearance: none; text-align: left; }
-.edit .group input::-webkit-date-and-time-value { text-align: left; }
 .edit .group textarea { resize: none; field-sizing: content; }
 .edit h3 { margin: .7rem 0 0; padding-left: .4rem; }
 .edit .actions { gap: .4rem; }
@@ -412,9 +410,76 @@ nav button.on .icon { animation: hop .5s var(--spring); }
 input[type='file'] { overflow: hidden; clip-path: inset(50%); }
 .pill, .add { overflow: hidden; }
 
-/* Only touch screens leave an empty date box blank. */
-@media (pointer: coarse) {
-  .field.birthday { position: relative; }
-  .field.birthday.unset::after { content: 'Choose a date'; position: absolute; left: 8.2rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
-  .field.birthday.unset input { color: transparent; }
-}
+
+/* Profile: cute and tidy */
+.cover { position: relative; }
+.view .cover { background: linear-gradient(120deg, var(--tone), color-mix(in srgb, var(--tone), #fff 55%), var(--tone)); background-size: 220% 100%; animation: sunshine 6s ease-in-out infinite alternate; }
+.confetti-sky span { position: absolute; font-size: 1.4rem; animation: bob 3s ease-in-out infinite; }
+.confetti-sky span:nth-child(1) { left: 8%; top: 18%; } .confetti-sky span:nth-child(2) { left: 24%; top: 55%; animation-delay: -1s; }
+.confetti-sky span:nth-child(3) { right: 28%; top: 14%; animation-delay: -2s; } .confetti-sky span:nth-child(4) { right: 8%; top: 42%; animation-delay: -.5s; }
+.confetti-sky span:nth-child(5) { right: 18%; top: 66%; animation-delay: -1.6s; }
+.person > button.face { padding: 0; background: none; border-radius: 50%; }
+.view > .face .avatar { animation: pop .6s var(--spring) both, bob 3.2s ease-in-out .6s infinite; }
+.status { animation: pop .5s .15s var(--spring) both; }
+.view dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .55rem; }
+.view dl div { display: grid; justify-items: center; align-content: start; gap: .2rem; padding: .8rem .5rem; border: 0; border-radius: 22px; background: var(--soft); text-align: center; animation: pop .45s var(--spring) both; }
+.view dl div:nth-child(2) { animation-delay: .06s; } .view dl div:nth-child(3) { animation-delay: .12s; } .view dl div:nth-child(4) { animation-delay: .18s; } .view dl div:nth-child(n+5) { animation-delay: .24s; }
+.view dl i { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: color-mix(in srgb, var(--tone), transparent 72%); font-style: normal; font-size: 1.3rem; }
+.view dl div:hover i { animation: wiggle .6s; }
+.view dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+.view dd { max-width: 100%; text-align: center; font-weight: 600; }
+.view dd small { display: block; color: var(--muted); font-weight: 500; }
+.mood, button.mood { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .8rem 1rem; border-radius: 24px; background: color-mix(in srgb, var(--tone), transparent 75%); color: var(--text); text-align: left; }
+.mood i, .section i { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 16px; background: var(--bg); font-style: normal; font-size: 1.4rem; }
+.mood span, .section span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mood small, .section small { display: block; color: var(--muted); font-size: .78rem; font-weight: 500; }
+.mood i { animation: bob 2.6s ease-in-out infinite; }
+
+/* Tap a picture to change it */
+.edit > button.tappable { position: relative; display: block; padding: 0; color: inherit; }
+.edit > button.cover { width: 100%; background: var(--tone); border-radius: 22px; }
+.edit > button.face { align-self: center; display: inline-grid; background: none; }
+.edit .cover img { position: absolute; inset: 0; }
+.cam { position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--bg); box-shadow: 0 2px 8px #0004; font-size: 1.05rem; animation: boing 1s var(--spring) .5s 2; }
+.cover .cam { right: 8px; bottom: 8px; }
+.edit > .note { margin: 0; text-align: center; font-size: .8rem; }
+
+/* Edit cards */
+.section { border-radius: 24px; background: var(--card); animation: lift .4s var(--ease) both; }
+.section.tint-sun { --card: #ffd43b26; } .section.tint-pink { --card: #ff5c9326; } .section.tint-mint { --card: #22b57326; } .section.tint-sky { --card: #3f8cff26; } .section.tint-grape { --card: #8b5cf626; }
+.section summary, button.birthday-card { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .7rem 1rem .7rem .7rem; color: var(--text); text-align: left; font-weight: 700; list-style: none; cursor: pointer; }
+button.birthday-card { border-radius: 24px; background: var(--card); }
+.section summary::-webkit-details-marker { display: none; }
+.section > summary > b, .birthday-card > b { color: var(--muted); font-size: 1.5rem; transition: rotate .3s var(--spring); }
+.section[open] > summary > b { rotate: 90deg; }
+.section[open] > summary i { animation: jelly .6s; }
+.section .inside { display: grid; gap: .5rem; padding: 0 .6rem .7rem; }
+.section[open] .inside { animation: lift .35s var(--spring) both; }
+.section .group, .section .setting { background: var(--bg); }
+.section .swatches { justify-content: space-around; padding: .5rem 0 .3rem; }
+.swatch.on { animation: boing .45s var(--spring); }
+
+/* Bottom drawers */
+.sheet.bottom { top: var(--app-top, 0px); bottom: auto; height: var(--app-height, 100%); }
+.drawer { max-height: 100%; overflow: auto; justify-items: stretch; animation: slide-up .4s var(--spring) both; }
+.drawer .actions { justify-content: center; }
+.choice-row, button.choice-row { position: relative; display: flex; align-items: center; gap: .8rem; padding: .8rem 1rem; overflow: hidden; border-radius: 20px; background: var(--soft); color: var(--text); font-weight: 700; text-align: left; cursor: pointer; }
+.choice-row i { font-style: normal; font-size: 1.5rem; }
+.choice-row input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+button.choice-row.warn { color: var(--red); }
+
+/* Birthday picker */
+.cake { font-size: 3.6rem; line-height: 1; } .cake span { display: inline-block; animation: jelly .7s, pop .45s var(--spring); }
+.cake-date { font-size: 1.25rem; }
+.steps, .decades { display: flex; justify-content: center; flex-wrap: wrap; gap: .3rem; }
+.steps button, .decades button { padding: .35rem .8rem; background: var(--soft); color: var(--muted); font-size: .82rem; }
+.steps button.on, .decades button.on { background: var(--text); color: var(--bg); }
+.picker { display: grid; gap: .6rem; min-height: 13rem; align-content: start; animation: lift .3s var(--spring) both; }
+.months, .years { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+.years { grid-template-columns: repeat(5, 1fr); }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .25rem; }
+.months button, .days button, .years button { min-width: 0; padding: .5rem 0; border-radius: 16px; background: var(--soft); color: var(--text); }
+.months i { display: block; font-style: normal; font-size: 1.5rem; }
+.days button { aspect-ratio: 1; padding: 0; border-radius: 50%; font-size: .85rem; }
+.picker button.on { background: #ff5c93; color: #fff; animation: boing .45s var(--spring); }
+@keyframes slide-up { from { transform: translateY(60%); opacity: 0; } }

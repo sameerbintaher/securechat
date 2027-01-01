@@ -17,12 +17,13 @@ const Profile = z.strictObject({
   accent: z.enum(['yellow', 'blue', 'pink', 'green', 'purple']),
   visibility: z.enum(['members', 'private']),
   showPresence: z.boolean(),
+  hideBirthYear: z.boolean().default(false),
 });
 
 const blank = {
   displayName: '', bio: '', status: '', location: '', phone: '', email: '', birthday: '', websites: [],
   social: { instagram: '', x: '', github: '', linkedin: '', youtube: '' },
-  accent: 'yellow', visibility: 'members', showPresence: true,
+  accent: 'yellow', visibility: 'members', showPresence: true, hideBirthYear: false,
 };
 // A custom status with a time limit reads as empty once it runs out.
 const full = (u) => ({ ...blank, ...u.profile, ...(u.statusUntil && u.statusUntil <= new Date() && { status: '' }) });
@@ -70,7 +71,8 @@ function view(io, u, viewer) {
     cover: hidden ? 0 : u.coverVersion || 0,
     ...(own ? { profile: p } : hidden ? {} : {
       bio: p.bio, location: p.location, phone: p.phone, email: p.email,
-      birthday: p.birthday, websites: p.websites, social: p.social,
+      // The year is cut off here, so it never reaches anyone else.
+      birthday: p.hideBirthYear && p.birthday ? '--' + p.birthday.slice(5) : p.birthday, websites: p.websites, social: p.social,
     }),
   };
 }

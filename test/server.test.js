@@ -151,6 +151,11 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     for (const bad of [{ websites: ['javascript:alert(1)'] }, { social: { ...profile.social, x: 'a/../b' } }, { username: 'bob' }])
       assert.equal((await save({ ...profile, ...bad })).status, 400);
     assert.equal((await seenByBob()).email, 'e@example.com');
+    assert.equal((await save({ ...profile, hideBirthYear: true })).status, 200);
+    assert.equal((await seenByBob()).birthday, '--01-02');
+    assert.ok(!JSON.stringify(await seenByBob()).includes('2000-'), 'hidden year is not sent');
+    assert.equal((await (await call('/profile/erin', { cookie: erin.cookie })).json()).profile.birthday, '2000-01-02');
+    assert.equal((await save(profile)).status, 200);
 
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
     assert.equal((await send('PUT', '/photo/avatar', erin.cookie, Buffer.from('<svg/>'), 'image/jpeg')).status, 400);
