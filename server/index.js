@@ -11,5 +11,7 @@ await mongoose.connect(MONGO_URL);
 const { server } = await createServer({
   origin: APP_ORIGIN, secret: SERVER_SECRET, production: NODE_ENV === 'production',
   staticDir: path.resolve(import.meta.dirname, '../dist'),
+  // Render sits behind Cloudflare, so req.ip there is a changing proxy address.
+  clientIpHeader: process.env.RENDER ? 'cf-connecting-ip' : undefined,
 });
 server.listen(PORT, () => console.log(`listening on ${PORT}`));

@@ -64,6 +64,19 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     s.on('connect_error', reject);
   });
 
+  await t.test('rate limit follows the visitor address header, only when configured', async () => {
+    for (const [clientIpHeader, expected] of [['cf-connecting-ip', [200, 429, 200]], [undefined, [200, 429, 429]]]) {
+      const other = await createServer({ origin, secret: 'x'.repeat(40), authLimit: 1, clientIpHeader });
+      await new Promise((r) => other.server.listen(0, '127.0.0.1', r));
+      const url = `http://127.0.0.1:${other.server.address().port}/api/salt?username=nobody`;
+      const got = [];
+      for (const ip of ['203.0.113.1', '203.0.113.1', '203.0.113.2'])
+        got.push((await fetch(url, { headers: { 'cf-connecting-ip': ip } })).status);
+      other.io.close();
+      assert.deepEqual(got, expected);
+    }
+  });
+
   await t.test('socket refuses other origins', async () => {
     await assert.rejects(connect(alice.cookie, 'http://evil.test'));
   });

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import express from 'express';
 import helmet from 'helmet';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
 import { z } from 'zod';
@@ -34,7 +34,7 @@ const Envelope = z.strictObject({
 
 const publicUser = (u) => ({ username: u.username, signPublic: u.signPublic, boxPublic: u.boxPublic });
 
-export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20 }) {
+export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader }) {
   await sodium.ready;
   const app = express();
   const server = http.createServer(app);
@@ -67,9 +67,11 @@ export async function createServer({ origin, secret, production = false, staticD
     if (req.method !== 'GET' && req.get('origin') !== origin) return res.status(403).json({ error: 'bad origin' });
     next();
   });
-  api.use(rateLimit({ windowMs: 60_000, limit: 300 }));
+  // clientIpHeader: set only when a proxy we trust always overwrites that header with the visitor's address.
+  const keyGenerator = (req) => ipKeyGenerator((clientIpHeader && req.get(clientIpHeader)) || req.ip);
+  api.use(rateLimit({ windowMs: 60_000, limit: 300, keyGenerator }));
   api.use(express.json({ limit: '16kb' }));
-  const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: authLimit });
+  const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: authLimit, keyGenerator });
 
   async function sessionFrom(cookieHeader) {
     const raw = parseCookie(cookieHeader || '')[cookieName];
