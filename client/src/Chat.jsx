@@ -80,7 +80,29 @@ export default function Chat({ me, onLogout }) {
     return () => s.close();
   }, []);
 
-  useEffect(() => { bottom.current?.scrollIntoView(); }, [messages]);
+  // Scroll only the message list. scrollIntoView could also move the whole page on phones.
+  const toLatest = () => { const list = bottom.current?.parentElement; if (list) list.scrollTop = list.scrollHeight; };
+  useEffect(toLatest, [messages]);
+
+  // A phone keyboard covers the page without resizing it, so size the app to the part still visible.
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const root = document.documentElement;
+    const fit = () => {
+      if (view.scale > 1.01) return; // pinch zoom, not the keyboard
+      root.style.setProperty('--app-height', view.height + 'px');
+      root.style.setProperty('--app-top', view.offsetTop + 'px');
+      toLatest();
+    };
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    return () => {
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
+    };
+  }, []);
 
   function select(u) {
     peerRef.current = u;
@@ -253,7 +275,8 @@ export default function Chat({ me, onLogout }) {
             <label className="attach" title="Attach a file"><Icon name="clip" />
               <input type="file" onChange={attach} disabled={changed} aria-label="Attach a file" /></label>
             <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Send a chat" aria-label="Message" maxLength={4000} disabled={changed} />
-            <button className={'send' + (draft.trim() ? ' ready' : '')} disabled={changed || !draft.trim()} aria-label="Send"><Icon name="send" /></button>
+            <button className={'send' + (draft.trim() ? ' ready' : '')} disabled={changed || !draft.trim()} aria-label="Send"
+              onMouseDown={(e) => e.preventDefault()}><Icon name="send" /></button>
           </form>
         </>}
         {status && <div className="banner">{status}</div>}

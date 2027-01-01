@@ -48,7 +48,7 @@ button.faint { color: var(--muted); }
 .error { margin: 0; color: var(--red); font-size: .9rem; font-weight: 600; }
 .note { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
 
-.chat { display: grid; grid-template-columns: 370px 1fr; grid-template-rows: minmax(0, 1fr); height: 100dvh; max-width: 1200px; margin: 0 auto; overflow: clip; background: var(--bg); box-shadow: 0 0 50px #0000001a; }
+.chat { display: grid; grid-template-columns: 370px 1fr; grid-template-rows: minmax(0, 1fr); position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: var(--app-height, 100dvh); max-width: 1200px; margin: 0 auto; overflow: clip; background: var(--bg); box-shadow: 0 0 50px #0000001a; }
 aside { position: relative; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: clip; }
 header { display: flex; align-items: center; gap: .35rem; padding: .7rem .8rem; }
@@ -85,7 +85,7 @@ nav button.on .icon { fill: currentColor; }
 .pip { position: absolute; top: 5px; right: 14px; width: 12px; height: 12px; border: 2px solid var(--bg); border-radius: 50%; background: var(--red); animation: pop .45s var(--spring) both; }
 .back { visibility: hidden; display: none !important; }
 
-.messages { flex: 1; overflow: auto; display: flex; flex-direction: column; padding: .5rem 1rem 1rem; }
+.messages { flex: 1; min-height: 0; overscroll-behavior: contain; overflow: auto; display: flex; flex-direction: column; padding: .5rem 1rem 1rem; }
 .day { align-self: center; margin: .9rem 0 .2rem; color: var(--muted); font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
 .who { display: flex; align-items: baseline; gap: .5rem; margin-top: .9rem; color: var(--blue); font-size: .75rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
 .who.mine { color: var(--red); }
