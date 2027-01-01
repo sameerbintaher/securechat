@@ -72,7 +72,8 @@ export default function EditProfile({ data, onSaved, onReload, onClose }) {
         <label className="field"><span>Username</span><input value={'@' + data.username} disabled /></label>
         <label className="field"><span>Bio</span><textarea value={form.bio} onChange={(e) => set('bio', e.target.value)} maxLength={300} rows={2} placeholder="A few words about you" /></label>
         {field('status', 'Custom status', { maxLength: 80, placeholder: '🎧 Listening to music' })}
-        {field('birthday', 'Birthday', { type: 'date' })}
+        <label className={'field birthday' + (form.birthday ? '' : ' unset')}><span>Birthday</span>
+          <input type="date" value={form.birthday} onChange={(e) => set('birthday', e.target.value)} /></label>
         {field('location', 'Location', { maxLength: 80, placeholder: 'City' })}
         </div>
 

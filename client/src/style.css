@@ -407,3 +407,14 @@ nav button.on .icon { animation: hop .5s var(--spring); }
   .edit > .face { margin-top: -46px; }
   .edit .avatar { width: 84px; height: 84px; }
 }
+
+/* Hidden file pickers: WebKit paints their "Choose file" text outside a 1px box, which made pages scroll sideways. */
+input[type='file'] { overflow: hidden; clip-path: inset(50%); }
+.pill, .add { overflow: hidden; }
+
+/* Only touch screens leave an empty date box blank. */
+@media (pointer: coarse) {
+  .field.birthday { position: relative; }
+  .field.birthday.unset::after { content: 'Choose a date'; position: absolute; left: 8.2rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+  .field.birthday.unset input { color: transparent; }
+}
