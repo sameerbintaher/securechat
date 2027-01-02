@@ -232,6 +232,8 @@ export async function createServer({ origin, secret, production = false, staticD
 
   api.use((req, res) => res.status(404).json({ error: 'not found' }));
   app.use('/api', api);
+  // Built files carry a fingerprint in their names, so a browser can keep them for good. The page that names them is always checked.
+  if (staticDir) app.use('/assets', express.static(`${staticDir}/assets`, { immutable: true, maxAge: '1y', fallthrough: true }));
   if (staticDir) app.use(express.static(staticDir));
   app.use((err, req, res, next) => {
     const status = err instanceof z.ZodError ? 400 : err.status || 500;
