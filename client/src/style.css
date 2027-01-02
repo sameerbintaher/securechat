@@ -571,7 +571,12 @@ button.notice-card.new.accepted { background: #22b57333; }
 /* The keyboard: move together with it, and leave no gap for the home bar underneath. */
 html:has(.chat), html:has(.chat) body { overflow: hidden; overscroll-behavior: none; }
 @media (pointer: coarse) { .chat { transition: height .25s cubic-bezier(.17, .59, .4, 1); } }
-.keyboard .composer, .keyboard .panel, .keyboard .bulk { padding-bottom: .55rem; }
+/* A focused box on a touch screen means the keyboard is up, whatever the window height claims. */
+@media (pointer: coarse) {
+  main:has(textarea:focus) .composer { padding-top: .35rem; padding-bottom: .35rem; }
+  .composer textarea { padding: .45rem .95rem; border: 1.5px solid var(--line); background: var(--bg); }
+  .composer textarea:focus { border-color: color-mix(in srgb, var(--muted), transparent 60%); }
+}
 
 @keyframes ring { 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(10deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); } }
 @keyframes rise { from { opacity: 0; transform: translateY(22px) scale(.94); } }

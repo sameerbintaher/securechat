@@ -438,7 +438,8 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         <button type="button" className={'tool' + (panel === 'more' ? ' on' : '')} onClick={() => setPanel(panel === 'more' ? '' : 'more')} aria-label="More options"><Icon name="plus" /></button>
         <textarea ref={input} rows={Math.min(5, draft.split('\n').length)} value={draft} onChange={(e) => { setDraft(e.target.value); signal(e.target.value.trim() && !editing ? 'typing' : 'none'); }}
           onBlur={() => signal('none')}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) submit(e); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}
+          enterKeyHint="send"
           placeholder="Send a chat" aria-label="Message" maxLength={4000} disabled={changed} />
         <button type="button" className={'tool' + (panel === 'emoji' || panel === 'stickers' ? ' on' : '')} onClick={() => setPanel(panel === 'emoji' || panel === 'stickers' ? '' : 'emoji')} aria-label="Emoji and stickers"><Icon name="smile" /></button>
         <button className={'send' + (draft.trim() ? ' ready' : '')} disabled={changed || !draft.trim()} aria-label="Send" onMouseDown={(e) => e.preventDefault()}><Icon name="send" /></button>
