@@ -1,12 +1,13 @@
 // Who may see and reach whom. Nothing about a member is shown to anyone who is not their friend.
 import { rateLimit } from 'express-rate-limit';
-import { accepted } from './notices.js';
+import { accepted, tell, untell } from './notices.js';
+import { isKept, hold, release } from './keep.js';
 import { z } from 'zod';
 import { User, Friendship, Message, Migration } from './models.js';
 
 const Name = z.string().regex(/^[a-z0-9_]{3,24}$/);
 const Body = z.strictObject({ username: Name });
-const pair = (x, y) => [x, y].sort().join('|');
+export const pair = (x, y) => [x, y].sort().join('|');
 const other = (f, me) => (f.a === me ? f.b : f.a);
 const mine = (me) => ({ $or: [{ a: me }, { b: me }] });
 
@@ -16,7 +17,7 @@ export const friendNames = async (me) => (await Friendship.find({ ...mine(me), s
 export const circle = async (me) => [me, ...await friendNames(me)].map((n) => `user:${n}`);
 // What each side of a friendship is called in their chat, keyed by username. Nobody else sees it.
 export const chatNames = async (me) => new Map((await Friendship.find({ ...mine(me), state: 'friends' }).lean())
-  .map((f) => { const peer = other(f, me); const of = (n) => (Object.hasOwn(f.names || {}, n) ? f.names[n] : ''); return [peer, { nickname: of(peer), myNickname: of(me) }]; }));
+  .map((f) => { const peer = other(f, me); const of = (n) => (Object.hasOwn(f.names || {}, n) ? f.names[n] : ''); return [peer, { nickname: of(peer), myNickname: of(me), keepMine: !!f.keep?.includes(me), keepTheirs: !!f.keep?.includes(peer) }]; }));
 export const askedBy = async (from, me) => !!await Friendship.exists({ pair: pair(from, me), state: 'pending', by: from });
 
 const pairDoc = (x, y) => { const [a, b] = [x, y].sort(); return { pair: `${a}|${b}`, a, b }; };
@@ -91,9 +92,30 @@ export function friendRoutes(api, { auth, getIo, notify }) {
     res.json({ ok: true });
   });
 
+  api.put('/friends/:username/keep', auth, async (req, res) => {
+    const username = Name.parse(req.params.username);
+    const { on } = z.strictObject({ on: z.boolean() }).parse(req.body);
+    const before = await Friendship.findOneAndUpdate({ pair: pair(req.user, username), state: 'friends' },
+      on ? { $addToSet: { keep: req.user } } : { $pull: { keep: req.user } }).lean();
+    if (!before || username === req.user) return res.status(404).json({ error: 'not found' });
+    const theirs = !!before.keep?.includes(username), mine = !!before.keep?.includes(req.user);
+    if (on && !mine) {
+      if (theirs) await hold(req.user, username);
+      await tell(username, req.user, theirs ? 'kept' : 'keep');
+    } else if (!on && mine) {
+      if (theirs) { await release(req.user, username); await tell(username, req.user, 'unkept'); }
+      else await untell(username, req.user, 'keep');
+    }
+    changed(req.user, username);
+    getIo().to(`user:${req.user}`).emit('keep', { peer: username });
+    getIo().to(`user:${username}`).emit('keep', { peer: req.user });
+    res.json({ ok: true });
+  });
+
   // Declines a request or removes a friend. It never lifts a block.
   api.delete('/friends/:username', auth, async (req, res) => {
     const username = Name.parse(req.params.username);
+    if (await isKept(req.user, username)) await release(req.user, username);
     const gone = await Friendship.deleteOne({ pair: pair(req.user, username), state: { $ne: 'blocked' } });
     if (gone.deletedCount) changed(req.user, username);
     res.json({ ok: true });
@@ -101,8 +123,9 @@ export function friendRoutes(api, { auth, getIo, notify }) {
 
   api.post('/friends/block', auth, async (req, res) => {
     const { username } = Body.parse(req.body);
+    if (await isKept(req.user, username)) await release(req.user, username);
     const done = await Friendship.updateOne({ pair: pair(req.user, username) },
-      { state: 'blocked', $unset: { by: 1 }, $addToSet: { blockedBy: req.user } });
+      { state: 'blocked', $unset: { by: 1, keep: 1 }, $addToSet: { blockedBy: req.user } });
     if (done.matchedCount) changed(req.user, username);
     res.json({ ok: true });
   });

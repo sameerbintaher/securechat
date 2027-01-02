@@ -29,7 +29,7 @@ const message = new Schema({
   v: Number, id: { type: String, unique: true }, from: String, to: String, ts: Number,
   nonce: String, ct: String, keys: { from: String, to: String }, sig: String,
   // Server-side bookkeeping, outside the signed envelope.
-  expiresAt: { type: Date, expires: 0 }, deliverAt: Date, once: Boolean,
+  expiresAt: { type: Date, expires: 0 }, deliverAt: Date, once: Boolean, daily: Boolean, // daily: expires by the 24-hour rule
   deliveredAt: Date, readAt: Date, hiddenFor: [String], starredBy: [String],
 }, { versionKey: false });
 message.index({ from: 1, to: 1, ts: -1 });
@@ -37,11 +37,12 @@ export const Message = model('Message', message);
 
 export const Friendship = model('Friendship', new Schema({
   pair: { type: String, unique: true }, a: { type: String, index: true }, b: { type: String, index: true },
-  state: String, by: String, blockedBy: [String], names: Schema.Types.Mixed, // names: what each is called in this chat // state: pending (by = who asked), friends or blocked
+  state: String, by: String, blockedBy: [String], names: Schema.Types.Mixed, // names: what each is called in this chat
+  keep: [String], // who has chosen to keep this chat; it is kept only when both have // state: pending (by = who asked), friends or blocked
 }));
 
 const notice = new Schema({
-  username: String, peer: String, kind: String, // 'cleared' or 'accepted'
+  username: String, peer: String, kind: String, // 'cleared', 'accepted', 'keep', 'kept' or 'unkept'
   at: { type: Date, expires: 7 * 86400 }, // not shown before this time, forgotten a week after it
   sent: { type: Boolean, default: false }, read: { type: Boolean, default: false },
 });
@@ -57,7 +58,7 @@ export const PushSub = model('PushSub', new Schema({
 
 export const File = model('File', new Schema({
   fileId: { type: String, unique: true }, owner: String, recipient: String, data: Buffer,
-  expiresAt: { type: Date, expires: 0 }, once: Boolean,
+  expiresAt: { type: Date, expires: 0 }, once: Boolean, daily: Boolean,
 }));
 
 const photo = new Schema({ username: String, kind: String, data: Buffer });

@@ -515,6 +515,30 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     assert.equal((await rename(fay, 'gil', '')).status, 200);
     assert.equal((await seenBy(gil, 'fay')).myNickname, '');
 
+    const keep = (who, peer, on) => fetch(`${base}/api/friends/${peer}/keep`, { method: 'PUT',
+      headers: { origin, cookie: who.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
+    const end = async (id) => (await Message.findOne({ id }).lean()).expiresAt;
+    const old = await write(fay, gil), timed = await write(fay, gil, { ttl: 3600 }), attached = await upload('');
+    const fileEnd = async (fileId) => (await File.findOne({ fileId }).lean()).expiresAt;
+    assert.equal((await keep(fay, 'gil', true)).status, 200);
+    assert.ok(left(await end(old.id)), 'one person is not enough');
+    assert.equal((await seenBy(gil, 'fay')).keepTheirs, true);
+    assert.ok((await notices(gil)).some((n) => n.kind === 'keep'));
+    await keep(gil, 'fay', true);
+    assert.ok(!await end(old.id), 'both agreed, so it stays');
+    assert.ok(!await fileEnd(attached));
+    assert.ok(await end(timed.id), 'a short timer still applies');
+    const fresh = await write(gil, fay);
+    assert.ok(!await end(fresh.id));
+    assert.ok(!await fileEnd(await upload('')));
+    await keep(gil, 'fay', false);
+    assert.ok(left(await end(old.id)) && left(await end(fresh.id)) && left(await fileEnd(attached)), 'one person can end it');
+    await keep(gil, 'fay', true);
+    assert.ok(!await end(fresh.id), 'and it can be kept again');
+    await fetch(`${base}/api/friends/gil`, { method: 'DELETE', headers: { origin, cookie: fay.cookie } });
+    assert.ok(left(await end(fresh.id)), 'ending the friendship ends the keeping');
+    assert.equal((await keep(fay, 'gil', true)).status, 404);
+
     fay.socket.close();
     gil.socket.close();
   });

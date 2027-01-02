@@ -3,6 +3,7 @@ import http from 'node:http';
 import express from 'express';
 import helmet from 'helmet';
 import { noticeRoutes, announceDue } from './notices.js';
+import { isKept } from './keep.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
@@ -208,8 +209,11 @@ export async function createServer({ origin, secret, production = false, staticD
     // A file for a scheduled message gets its day from the time the message will be sent.
     const at = Number(req.query.at) || 0;
     const from = at > Date.now() && at <= Date.now() + MONTH ? at : Date.now();
-    const expiresAt = expiry(from, TIMERS.includes(ttl) ? ttl : 0);
-    await File.create({ fileId, owner: req.user, recipient, data: req.body, expiresAt, once: req.query.once === '1' });
+    const timer = TIMERS.includes(ttl) ? ttl : 0;
+    const daily = !timer || timer >= 86400;
+    const kept = daily && await isKept(req.user, recipient);
+    const expiresAt = kept ? null : expiry(from, timer);
+    await File.create({ fileId, owner: req.user, recipient, data: req.body, expiresAt, daily: daily && !kept, once: req.query.once === '1' });
     res.json({ fileId });
   });
 

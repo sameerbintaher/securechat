@@ -17,6 +17,8 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 - One-to-one text, photos, GIFs and files (up to 10 MB each)
 - Reply, edit, forward, copy, pin, star (saved messages), reactions
 - Delete for me or for everyone, undo send, select several and delete at once
+- A countdown in each chat shows when messages will go
+- Keep a chat: if both of you choose to, its messages stay. Tap the countdown. Either of you can switch back
 - Every message and file disappears after 24 hours, or sooner with a 30 second, 5 minute or 1 hour timer
 - View-once and scheduled messages
 - Click to view for received pictures
@@ -112,7 +114,7 @@ The server enforces this for the contact list, profiles, photos, presence, typin
 - When upgrading from a version without friends, people who had exchanged messages, and everyone with the admin, are made friends on first start.
 
 ### Deleting
-- **After 24 hours** the server deletes every message and file, starred ones too. A scheduled message gets its 24 hours from when it is sent. Screenshots, downloads and reports remain, and messages sent before this rule existed stay until cleared.
+- **After 24 hours** the server deletes every message and file, starred ones too, unless both people chose to keep that chat. Turning keeping off, removing or blocking gives the kept messages one more day. A scheduled message gets its 24 hours from when it is sent. Screenshots, downloads and reports remain, and messages sent before this rule existed stay until cleared.
 - **Delete for everyone, disappearing and view-once** remove the server's copy.
 - **Clear chat** deletes every message between two friends (scheduled and starred ones too) and their files. It cannot reach screenshots, downloads, copied text or forwarded messages. A message already reported to the admin stays in the report.
 - **Reports** send the reported text to the admin unencrypted. The server cannot verify it.

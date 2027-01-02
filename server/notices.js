@@ -14,6 +14,13 @@ export async function clearingLater(a, b, expiresAt) {
 
 export const accepted = (username, peer) => Notice.create({ username, peer, kind: 'accepted', at: new Date() });
 
+// News about keeping a chat. Only the latest is kept, so switching back and forth cannot pile them up.
+export const untell = (username, peer, ...kinds) => Notice.deleteMany({ username, peer, kind: { $in: kinds } });
+export async function tell(username, peer, kind) {
+  await untell(username, peer, 'keep', 'kept', 'unkept');
+  await Notice.create({ username, peer, kind, at: new Date() });
+}
+
 export async function announceDue(io, notify) {
   for (;;) {
     const n = await Notice.findOneAndUpdate({ sent: false, at: { $lte: new Date() } }, { sent: true }).lean();

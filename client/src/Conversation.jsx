@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { Icon, Avatar, Sheet } from './ui.jsx';
 import { lastSeenText, stateOf, statusOf, ACTIVITY } from './presence.js';
 import Rich from './Rich.jsx';
+import Countdown from './Countdown.jsx';
 import { burst } from './fx.js';
 import { Attachment, Viewer, isPicture, Sticker, StickerImage, STICKERS } from './Media.jsx';
 import { MAX_FILE, uploadFile, fetchFile, customStickers, saveStickers, makeSticker, dataBytes } from './media.js';
@@ -43,7 +44,7 @@ export function read(me, peer, e) {
 }
 
 // drafts and timers live in memory only, like the keys.
-export default function Conversation({ me, peer, users, socket, memory, activity, startWithNumber, onBack, onProfile }) {
+export default function Conversation({ me, peer, users, socket, memory, activity, startWithNumber, onBack, onProfile, onKeep }) {
   const name = peer.nickname || peer.displayName || peer.username;
   const myName = peer.myNickname || 'Me'; // what they chose to call you here
   const [events, setEvents] = useState(new Map());
@@ -114,7 +115,8 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   const loadScheduled = () => api('/scheduled/' + peer.username).then((l) => setScheduled(l.map((e) => read(me, peer, e)))).catch(() => {});
   async function loadHistory() {
     const items = await api('/messages/' + peer.username);
-    setEvents(new Map(items.map((e) => [e.id, read(me, peer, e)])));
+    // Anything that arrived while this was loading may be missing from it, so keep those.
+    setEvents((old) => new Map([...[...old].filter(([id]) => arrived.current.has(id)), ...items.map((e) => [e.id, read(me, peer, e)])]));
     seen(items);
   }
 
@@ -135,11 +137,14 @@ export default function Conversation({ me, peer, users, socket, memory, activity
     };
     const reload = () => { loadHistory().catch(fail); loadScheduled(); };
     const onVisible = () => { if (document.visibilityState === 'visible') reload(); };
+    const onKept = ({ peer: who }) => { if (who === peer.username) reload(); };
+    socket.on('keep', onKept);
     socket.on('message', onMessage).on('deleted', onDeleted).on('status', onStatus).on('cleared', onCleared).on('connect', reload);
     document.addEventListener('visibilitychange', onVisible);
     reload();
     const clockTick = setInterval(() => setTick((n) => n + 1), 5000); // lets disappearing messages vanish
     return () => {
+      socket.off('keep', onKept);
       socket.off('message', onMessage).off('deleted', onDeleted).off('status', onStatus).off('cleared', onCleared).off('connect', reload);
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(clockTick);
@@ -364,8 +369,8 @@ export default function Conversation({ me, peer, users, socket, memory, activity
       <Icon name="pin" /><span className="clip">{summary(pinned.at(-1).body)}</span>{pinned.length > 1 && <small>{pinned.length} pinned</small>}
     </button>}
 
+    <Countdown messages={visible} username={peer.username} name={name} mine={!!peer.keepMine} theirs={!!peer.keepTheirs} onChange={onKeep} />
     <div className="messages" ref={list} onScroll={(e) => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }}>
-      <p className="day">Messages disappear after 24 hours</p>
       {!visible.length && <div className="starters">
         <Avatar name={peer.username} v={peer.avatar} />
         <p className="note">Nothing here yet. Only you and {name} can read what comes next.</p>
@@ -447,7 +452,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
       {panel === 'more' && !changed && <div className="panel more">
         <label className="pill">📎 Photo, GIF or file<input type="file" onChange={attach} /></label>
         <label className="choice">⏱ Disappearing messages
-          <select value={timer} onChange={(e) => setTimer(Number(e.target.value))}>{TIMERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <select value={timer} onChange={(e) => setTimer(Number(e.target.value))}>{TIMERS.map(([v, l]) => <option key={v} value={v}>{v === 0 && peer.keepMine && peer.keepTheirs ? 'Off' : l}</option>)}</select></label>
         <label className="choice">🕒 Send later<input type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} /></label>
         <label className="choice">👁 Next message is view once<input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} /></label>
       </div>}

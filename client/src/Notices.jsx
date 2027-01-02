@@ -6,6 +6,9 @@ import { Requests } from './Friends.jsx';
 
 const KINDS = {
   cleared: ['✨', (name) => <>Your chat with <b>{name}</b> was tidied up</>, 'Messages older than 24 hours disappeared.'],
+  keep: ['📌', (name) => <><b>{name}</b> wants to keep your chat</>, 'Open the chat to agree, or do nothing and it clears as usual.'],
+  kept: ['📌', (name) => <>Your chat with <b>{name}</b> is now kept</>, 'You both agreed.'],
+  unkept: ['⏳', (name) => <><b>{name}</b> turned off keeping your chat</>, 'Its messages go within 24 hours.'],
   accepted: ['🤝', (name) => <><b>{name}</b> accepted your friend request</>, 'Say hello!'],
 };
 const ago = (at) => {

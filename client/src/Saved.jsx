@@ -30,7 +30,7 @@ export default function Saved({ me, users, onClose, onOpen }) {
       <span className="title"><b>Saved messages</b></span>
     </header>
     <div className="scroll saved">
-      {!items ? <p className="hint">Loading…</p> : !items.length && <p className="hint">Star a message to find it here. Messages still disappear after 24 hours.</p>}
+      {!items ? <p className="hint">Loading…</p> : !items.length && <p className="hint">Star a message to find it here. Messages disappear after 24 hours unless you both keep the chat.</p>}
       {items?.map((m) => <div key={m.id} className="saved-item">
         <Avatar name={m.peer.username} v={m.peer.avatar} />
         <div><b>{m.from === me.username ? `Me to ${m.peer.nickname || m.peer.displayName || m.peer.username}` : m.peer.nickname || m.peer.displayName || m.peer.username}</b>

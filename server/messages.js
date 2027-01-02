@@ -1,6 +1,7 @@
 // Everything the server does with messages. It only ever sees ciphertext and delivery bookkeeping.
 import { areFriends } from './friends.js';
 import { clearingLater } from './notices.js';
+import { isKept } from './keep.js';
 import { z } from 'zod';
 import { User, Session, Message, File, Report, Notice } from './models.js';
 import { verifyEnvelope } from '../shared/crypto.js';
@@ -35,7 +36,7 @@ const visibleTo = (me) => ({
 });
 
 function wire(m, me) {
-  const { _id, hiddenFor, starredBy, expiresAt, deliverAt, ...e } = m;
+  const { _id, hiddenFor, starredBy, expiresAt, deliverAt, daily, ...e } = m;
   return {
     ...e, starred: !!starredBy?.includes(me), scheduled: !!deliverAt,
     expiresAt: expiresAt ? +expiresAt : null,
@@ -138,14 +139,17 @@ export function messageSocket(io, socket, notify) {
     if (e.from !== me || e.to === me || !onTime || !sender || !verifyEnvelope(e, sender.signPublic)
 ) return { error: 'rejected (check your clock)' };
     if (!await areFriends(me, e.to)) return { error: 'you are not friends' };
-    const expiresAt = expiry(e.ts, meta.ttl); // a scheduled message gets its day from when it is delivered
+    // A short timer always applies. Otherwise the message lasts a day, unless both chose to keep the chat.
+    const daily = !meta.ttl || meta.ttl >= DAY;
+    const kept = daily && await isKept(me, e.to);
+    const expiresAt = kept ? null : expiry(e.ts, meta.ttl); // a scheduled message counts from when it is delivered
     await Message.create({
       ...e, once: !!meta.once,
       deliverAt: meta.later ? new Date(e.ts) : null,
-      expiresAt,
+      expiresAt, daily: daily && !kept,
     });
     // Only the daily clearing is worth announcing, not short timers, edits or reactions.
-    if (!meta.ttl && !meta.quiet) await clearingLater(me, e.to, expiresAt);
+    if (!meta.ttl && !meta.quiet && !kept) await clearingLater(me, e.to, expiresAt);
     if (!meta.later) {
       io.to([`user:${e.to}`, `user:${me}`]).emit('message', envelopeOf({ ...e, once: meta.once, expiresAt }));
       if (!meta.quiet) notify(io, e.to, me);

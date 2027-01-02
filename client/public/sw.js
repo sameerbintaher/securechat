@@ -9,6 +9,9 @@ self.addEventListener('push', (e) => {
     request: `${data.from} sent you a friend request`,
     accepted: `${data.from} accepted your friend request`,
     cleared: `✨ Your messages with ${data.from} disappeared`,
+    keep: `${data.from} wants to keep your chat`,
+    kept: `Your chat with ${data.from} is now kept`,
+    unkept: `Your chat with ${data.from} will clear again`,
   }[data.kind];
   e.waitUntil(self.registration.showNotification('SecureChat', {
     body: text || (data.from ? `New message from ${data.from}` : 'New message'),

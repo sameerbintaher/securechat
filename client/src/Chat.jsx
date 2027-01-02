@@ -254,7 +254,7 @@ export default function Chat({ me, onLogout }) {
           <p className="note">Only the two of you can read it.</p>
         </div>
         : <Conversation key={peer.username} me={me} peer={current} users={users} socket={socket.current} memory={memory.current}
-            activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} />}
+            activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} onKeep={loadUsers} />}
         {status && <div className="banner">{status}</div>}
       </main>
     </div>
