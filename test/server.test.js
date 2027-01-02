@@ -457,6 +457,8 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     await write(fay, gil);
     await write(fay, gil, { quiet: true });
     assert.equal(await unreadFrom(), 1, 'reactions and edits are not counted');
+    const lastWith = async (who, other) => (await (await call('/users', { cookie: who.cookie })).json()).find((u) => u.username === other).lastAt;
+    assert.ok(await lastWith(gil, 'fay') > 0 && await lastWith(gil, 'fay') === await lastWith(fay, 'gil'), 'both see when they last wrote');
     await gil.socket.emitWithAck('seen', 'fay');
     assert.equal(await unreadFrom(), 0);
     assert.ok((await history(fay, 'gil')).every((m) => !('seenAt' in m)), 'the sender cannot tell when it was seen');

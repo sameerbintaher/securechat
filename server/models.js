@@ -39,6 +39,7 @@ export const Message = model('Message', message);
 export const Friendship = model('Friendship', new Schema({
   pair: { type: String, unique: true }, a: { type: String, index: true }, b: { type: String, index: true },
   state: String, by: String, blockedBy: [String], names: Schema.Types.Mixed, // names: what each is called in this chat
+  lastAt: Number, // when the two last wrote or called, for ordering each other's chat list
   keep: [String], // who has chosen to keep this chat; it is kept only when both have // state: pending (by = who asked), friends or blocked
 }));
 

@@ -2,7 +2,7 @@
 // which travel between the two devices (or through a relay that only sees scrambled packets).
 import { z } from 'zod';
 import { User, Session, Notice } from './models.js';
-import { areFriends } from './friends.js';
+import { areFriends, touched } from './friends.js';
 import { Envelope } from './messages.js';
 import { verifyEnvelope } from '../shared/crypto.js';
 
@@ -45,6 +45,7 @@ export function callDesk(io, notify) {
         if (!await areFriends(me, e.to)) return ack({ error: 'you are not friends' });
 
         if (kind === 'offer') {
+          await touched(me, e.to, e.ts);
           const callee = await User.findOne({ username: e.to }).lean();
           if (callee.availability === 'dnd') { await missed(me, e.to); return ack({ error: 'dnd' }); }
           stop(me, e.to);

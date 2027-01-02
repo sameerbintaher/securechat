@@ -17,7 +17,10 @@ export const friendNames = async (me) => (await Friendship.find({ ...mine(me), s
 export const circle = async (me) => [me, ...await friendNames(me)].map((n) => `user:${n}`);
 // What each side of a friendship is called in their chat, keyed by username. Nobody else sees it.
 export const chatNames = async (me) => new Map((await Friendship.find({ ...mine(me), state: 'friends' }).lean())
-  .map((f) => { const peer = other(f, me); const of = (n) => (Object.hasOwn(f.names || {}, n) ? f.names[n] : ''); return [peer, { nickname: of(peer), myNickname: of(me), keepMine: !!f.keep?.includes(me), keepTheirs: !!f.keep?.includes(peer) }]; }));
+  .map((f) => { const peer = other(f, me); const of = (n) => (Object.hasOwn(f.names || {}, n) ? f.names[n] : ''); return [peer, { lastAt: f.lastAt || 0, nickname: of(peer), myNickname: of(me), keepMine: !!f.keep?.includes(me), keepTheirs: !!f.keep?.includes(peer) }]; }));
+// Only the time is kept, so a chat stays near the top after its messages have disappeared.
+export const touched = (x, y, at) => Friendship.updateOne({ pair: pair(x, y) }, { $max: { lastAt: at } });
+export const forgetTouched = (x, y) => Friendship.updateOne({ pair: pair(x, y) }, { $unset: { lastAt: 1 } });
 export const askedBy = async (from, me) => !!await Friendship.exists({ pair: pair(from, me), state: 'pending', by: from });
 
 const pairDoc = (x, y) => { const [a, b] = [x, y].sort(); return { pair: `${a}|${b}`, a, b }; };

@@ -47,6 +47,7 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 **App**
 - Chat bubbles in five colour themes, big emoji, double-tap to send a heart, and confetti for birthdays and other happy messages
 - Voice and video calls between friends, with live reactions, voice-following animation, a small floating view while you chat, and missed-call notices
+- The chat list puts whoever you last wrote with or called on top
 - Banners inside the app for new messages from other chats, and notifications that open the right chat when tapped
 - A notification center: when messages disappear and when someone accepts your request
 - Push notifications and a message sound

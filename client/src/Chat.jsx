@@ -109,7 +109,7 @@ export default function Chat({ me, onLogout }) {
     s.on('disconnect', () => { setStatus('Disconnected'); setDoing({}); setDevices([]); });
     s.on('connect_error', (e) => setStatus(e.message));
     s.on('message', (e) => {
-      if (e.from === me.username) return;
+      if (e.from === me.username) return loadUsers(); // what you just sent moves that chat up
       show(e.from, 'none');
       const from = usersRef.current.find((u) => u.username === e.from);
       const opened = from && read(me, from, e);
@@ -241,11 +241,12 @@ export default function Chat({ me, onLogout }) {
   quietRef.current = quiet;
   // The unread count in the tab title is the one thing that calls for attention, so do not disturb silences it.
   useEffect(() => { document.title = unreadPeople && !quiet ? `(${unreadPeople}) SecureChat` : 'SecureChat'; }, [unreadPeople, quiet]);
-  const online = users.filter((u) => u.online);
+  // Whoever you last wrote with or called comes first.
+  const recent = [...users].sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+  const online = recent.filter((u) => u.online);
   const [hello, sign] = greeting();
-  const shown = users
-    .filter((u) => `${u.username} ${u.displayName || ''} ${u.nickname || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
-    .sort((a, b) => (unread[b.username] ? 1 : 0) - (unread[a.username] ? 1 : 0));
+  const shown = recent
+    .filter((u) => `${u.username} ${u.displayName || ''} ${u.nickname || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]));
 
   return (
     <div className={'chat' + (peer || showAdmin || viewing || showSaved || showNotices ? ' open' : '') + (quiet ? ' quiet' : '')}>

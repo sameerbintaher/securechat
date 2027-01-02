@@ -1,5 +1,5 @@
 // Everything the server does with messages. It only ever sees ciphertext and delivery bookkeeping.
-import { areFriends } from './friends.js';
+import { areFriends, touched, forgetTouched } from './friends.js';
 import { clearingLater } from './notices.js';
 import { isKept } from './keep.js';
 import { z } from 'zod';
@@ -54,6 +54,7 @@ export function messageRoutes(api, { auth, adminOnly, getIo }) {
     const peer = username.parse(req.params.peer);
     if (peer === req.user || !await areFriends(req.user, peer)) return res.status(404).json({ error: 'not found' });
     await Message.deleteMany(between(req.user, peer));
+    await forgetTouched(req.user, peer);
     // Nothing is left to disappear, so the notices waiting for that go too.
     await Notice.deleteMany({ kind: 'cleared', at: { $gt: new Date() }, $or: [{ username: req.user, peer }, { username: peer, peer: req.user }] });
     const files = { $or: [{ owner: req.user, recipient: peer }, { owner: peer, recipient: req.user }] };
@@ -160,6 +161,7 @@ export function messageSocket(io, socket, notify) {
     // Only the daily clearing is worth announcing, not short timers, edits or reactions.
     if (!meta.ttl && !meta.quiet && !kept) await clearingLater(me, e.to, expiresAt);
     if (!meta.later) {
+      if (!meta.quiet) await touched(me, e.to, e.ts);
       io.to([`user:${e.to}`, `user:${me}`]).emit('message', envelopeOf({ ...e, once: meta.once, expiresAt }));
       if (!meta.quiet) notify(io, e.to, me);
     }
@@ -229,6 +231,7 @@ export async function deliverDue(io, notify) {
       io.to(`user:${m.from}`).emit('deleted', { ids: [m.id] });
       continue;
     }
+    if (!m.quiet) await touched(m.from, m.to, m.ts);
     io.to([`user:${m.to}`, `user:${m.from}`]).emit('message', envelopeOf(m));
     notify(io, m.to, m.from);
   }
