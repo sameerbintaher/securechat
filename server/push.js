@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { sendNotification } from 'web-push';
 import { User, PushSub } from './models.js';
+import { chatNames } from './friends.js';
 
 // The server posts to whatever address a browser gives it, so only the real push services are accepted.
 const HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
@@ -47,7 +48,7 @@ export function createPush({ secret, origin, send = sendNotification }) {
       // A device with the app open and in use plays its own sound instead.
       const busy = new Set([...io.sockets.adapter.rooms.get(`user:${to}`) || []]
         .map((id) => io.sockets.sockets.get(id)).filter((s) => s && !s.data.idle).map((s) => s.data.push));
-      const payload = JSON.stringify({ from: sender?.profile?.displayName || from, tag: from, kind });
+      const payload = JSON.stringify({ from: (await chatNames(to)).get(from)?.nickname || sender?.profile?.displayName || from, tag: kind === 'cleared' ? 'cleared-' + from : from, kind });
       for (const s of await PushSub.find({ username: to }).lean()) {
         if (busy.has(s.endpoint)) continue;
         send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { vapidDetails, TTL: 86_400, urgency: 'high', timeout: 10_000 })

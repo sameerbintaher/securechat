@@ -13,6 +13,8 @@ import NotifySettings from './NotifySettings.jsx';
 import { remember, forget, isRemembered, clearRemembered } from './remember.js';
 import Conversation, { read, receiptsOn } from './Conversation.jsx';
 import Saved from './Saved.jsx';
+import Notices from './Notices.jsx';
+import { fitKeyboard } from './keyboard.js';
 import { AddFriend, Requests, Blocked } from './Friends.jsx';
 
 const MOODS = { available: ['😊', 'Available'], busy: ['⏳', 'Busy'], away: ['🌙', 'Away'], dnd: ['🤫', 'Do not disturb'] };
@@ -26,6 +28,8 @@ export default function Chat({ me, onLogout }) {
   const [status, setStatus] = useState('');
   const [withNumber, setWithNumber] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
+  const [showNotices, setShowNotices] = useState(false);
+  const [notices, setNotices] = useState([]);
   const [receipts, setReceipts] = useState(receiptsOn);
   const memory = useRef({ drafts: {}, timers: {} }); // never written to disk
   const usersRef = useRef([]);
@@ -56,9 +60,11 @@ export default function Chat({ me, onLogout }) {
     api('/friends').then(setFriends).catch(() => {});
     return api('/users').then((list) => { setUsers(list); setLoaded(true); }).catch((e) => setStatus(e.message));
   };
+  const loadNotices = () => api('/notices').then(setNotices).catch(() => {});
   useEffect(() => {
     loadUsers();
     loadMine();
+    loadNotices();
     const who = linked.current || '';
     // A friend's link opens their profile; anyone else's offers to add them.
     if (/^[a-z0-9_]{3,24}$/.test(who)) api('/profile/' + who).then(() => setViewing(who), () => setAdding(who));
@@ -81,7 +87,7 @@ export default function Chat({ me, onLogout }) {
     s.on('activity', ({ from, kind }) => show(from, kind));
     s.on('devices', setDevices);
     // Anything missed while disconnected is fetched again.
-    s.on('connect', () => { setStatus(''); loadUsers(); loadMine(); if (idle.current()) s.emit('idle', true); });
+    s.on('connect', () => { setStatus(''); loadUsers(); loadMine(); loadNotices(); if (idle.current()) s.emit('idle', true); });
     s.on('disconnect', () => { setStatus('Disconnected'); setDoing({}); setDevices([]); });
     s.on('connect_error', (e) => setStatus(e.message));
     s.on('message', (e) => {
@@ -104,6 +110,10 @@ export default function Chat({ me, onLogout }) {
       delete memory.current.drafts[who];
       setUnread(({ [who]: _, ...rest }) => rest);
     });
+    s.on('notices', ({ fresh }) => {
+      loadNotices();
+      if (fresh && !quietRef.current && !document.hidden) chime();
+    });
     s.on('friends', () => { loadUsers(); setVersion((v) => v + 1); });
     s.on('profile', ({ username }) => {
       loadUsers();
@@ -115,30 +125,7 @@ export default function Chat({ me, onLogout }) {
     return () => { clearInterval(tick); idle.stop(); window.removeEventListener('pagehide', leave); window.removeEventListener('pageshow', back); Object.values(expire).forEach(clearTimeout); s.close(); };
   }, []);
 
-  const toLatest = () => { const list = document.querySelector('.messages'); if (list) list.scrollTop = list.scrollHeight; };
-
-  // A phone keyboard covers the page without resizing it, so size the app to the part still visible.
-  useEffect(() => {
-    const view = window.visualViewport;
-    if (!view) return;
-    const root = document.documentElement;
-    const fit = () => {
-      if (view.scale > 1.01) return; // pinch zoom, not the keyboard
-      root.style.setProperty('--app-height', view.height + 'px');
-      root.style.setProperty('--app-top', view.offsetTop + 'px');
-      toLatest();
-      // Forms need the same care as the chat: keep the box being typed in above the keyboard.
-      const typing = document.activeElement;
-      if (typing?.closest('.scroll')) typing.scrollIntoView({ block: 'center' });
-    };
-    fit();
-    view.addEventListener('resize', fit);
-    view.addEventListener('scroll', fit);
-    return () => {
-      view.removeEventListener('resize', fit);
-      view.removeEventListener('scroll', fit);
-    };
-  }, []);
+  useEffect(fitKeyboard, []);
 
   function select(u, number = false) {
     peerRef.current = u;
@@ -147,6 +134,7 @@ export default function Chat({ me, onLogout }) {
     setViewing('');
     setShowAdmin(false);
     setShowSaved(false);
+    setShowNotices(false);
     setUnread(({ [u.username]: _, ...rest }) => rest);
   }
 
@@ -164,14 +152,15 @@ export default function Chat({ me, onLogout }) {
     onLogout();
   }
 
-  const close = () => { peerRef.current = null; setPeer(null); setShowAdmin(false); setViewing(''); setShowSaved(false); };
+  const close = () => { peerRef.current = null; setPeer(null); setShowAdmin(false); setViewing(''); setShowSaved(false); setShowNotices(false); };
   function openAdmin() { close(); setShowAdmin(true); }
   function openSaved() { close(); setShowSaved(true); }
+  function openNotices() { close(); setShowNotices(true); }
   function openProfile(name) { close(); setViewing(name); }
   const openMe = () => openProfile(me.username);
   // The list carries names, pictures and presence; the open chat reads them from there.
   const current = (peer && users.find((u) => u.username === peer.username)) || peer;
-  const nameOf = (u) => u.displayName || u.username;
+  const nameOf = (u) => u.nickname || u.displayName || u.username;
 
   // If a friendship ends while their chat or profile is open, leave it.
   useEffect(() => {
@@ -182,24 +171,26 @@ export default function Chat({ me, onLogout }) {
   }, [users]);
 
   const unreadPeople = Object.keys(unread).length;
+  const news = notices.filter((n) => !n.read).length + friends.incoming.length;
   const quiet = mine.availability === 'dnd';
   quietRef.current = quiet;
   // The unread count in the tab title is the one thing that calls for attention, so do not disturb silences it.
   useEffect(() => { document.title = unreadPeople && !quiet ? `(${unreadPeople}) SecureChat` : 'SecureChat'; }, [unreadPeople, quiet]);
   const shown = users
-    .filter((u) => `${u.username} ${u.displayName || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
+    .filter((u) => `${u.username} ${u.displayName || ''} ${u.nickname || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
     .sort((a, b) => (unread[b.username] ? 1 : 0) - (unread[a.username] ? 1 : 0));
 
   return (
-    <div className={'chat' + (peer || showAdmin || viewing || showSaved ? ' open' : '') + (quiet ? ' quiet' : '')}>
+    <div className={'chat' + (peer || showAdmin || viewing || showSaved || showNotices ? ' open' : '') + (quiet ? ' quiet' : '')}>
       <aside>
         <header>
           <button className="plain" onClick={openMe} aria-label="Your profile"><Avatar name={me.username} v={mine.avatar} /></button>
           <button className={'tool' + (searching ? ' on' : '')} onClick={() => { setSearching(!searching); setSearch(''); setOnlyUnread(false); }} aria-label="Search"><Icon name="search" /></button>
           <h1>Chat</h1>
           <button className="tool" onClick={loadUsers} title="Refresh contacts" aria-label="Refresh contacts"><Icon name="refresh" /></button>
-          {me.admin ? <button className="tool sun" onClick={openAdmin} title="Admin panel" aria-label="Admin panel"><Icon name="addUser" /></button>
-            : <span className="tool" />}
+          <button key={news} className={'tool bell' + (news ? ' ringing' : '')} onClick={openNotices} title="Notifications" aria-label="Notifications">
+            <Icon name="bell" />{news > 0 && <span className="count-pip">{news > 9 ? '9+' : news}</span>}
+          </button>
         </header>
         {searching && <div className="search">
           <input ref={searchBox} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search friends" aria-label="Search contacts" autoFocus />
@@ -227,13 +218,13 @@ export default function Chat({ me, onLogout }) {
         {adding !== null && <AddFriend me={me.username} start={adding} friends={users} onClose={() => setAdding(null)} onChange={loadUsers} />}
         <nav>
           <button className={viewing || showAdmin ? '' : 'on'} onClick={close} aria-label="Chats"><Icon name="bubble" />{(unreadPeople > 0 || friends.incoming.length > 0) && <span className="pip" />}</button>
-          {me.admin && <button className={showAdmin ? 'on' : ''} onClick={openAdmin} aria-label="Members"><Icon name="users" /></button>}
+          {me.admin && <button className={showAdmin ? 'on' : ''} onClick={openAdmin} aria-label="Admin panel"><Icon name="users" /></button>}
           <button className={viewing === me.username ? 'on' : ''} onClick={openMe} aria-label="Me"><Icon name="user" /></button>
         </nav>
       </aside>
       <main>
         {showAdmin ? <Admin onClose={close} onChanged={loadUsers} />
-        : viewing ? <Profile key={viewing} username={viewing} version={version} onClose={close}
+        : viewing ? <Profile key={viewing} username={viewing} version={version} onClose={close} friend={users.find((u) => u.username === viewing)}
             onMessage={(name) => { const u = users.find((x) => x.username === name); if (u) select(u); }} onFriendsChanged={loadUsers}>
             {viewing === me.username && <div className="me-settings">
               <button className="mood" onClick={() => setMood(true)}>
@@ -255,6 +246,7 @@ export default function Chat({ me, onLogout }) {
               <button className="wide" onClick={logout}>Sign out</button>
             </div>}
           </Profile>
+        : showNotices ? <Notices list={notices} requests={friends.incoming} users={users} onClose={close} onOpen={select} onChange={loadUsers} />
         : showSaved ? <Saved me={me} users={users} onClose={openMe} onOpen={select} />
         : !peer ? <div className="empty">
           <Buddy />

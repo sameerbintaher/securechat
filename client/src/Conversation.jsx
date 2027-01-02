@@ -11,7 +11,7 @@ import { MAX_FILE, uploadFile, fetchFile, customStickers, saveStickers, makeStic
 
 const QUICK = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
 const EMOJI = '😀 😁 😂 🤣 😊 😍 🥰 😘 😎 🤓 🤔 🤨 😐 🙄 😴 🤤 😢 😭 😤 😡 🤯 😳 🥺 😱 🤗 🤭 🫡 😇 🥳 😅 😉 🙃 👍 👎 👌 ✌️ 🤞 👏 🙌 🙏 💪 👋 🤝 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 🔥 ✨ 🎉 🎂 🎁 🌹 🌙 ☀️ ☕ 🍕 🍔 🍜 ⚽ 🎮 🎧 📷 ✈️ 🏠 💯 ✅ ❌ ❓ 👀'.split(' ');
-export const TIMERS = [[0, 'Off'], [30, '30 sec'], [300, '5 min'], [3600, '1 hour'], [86400, '1 day'], [604800, '1 week']];
+export const TIMERS = [[0, '24 hours'], [30, '30 sec'], [300, '5 min'], [3600, '1 hour']];
 
 const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function day(ts) {
@@ -44,8 +44,11 @@ export function read(me, peer, e) {
 
 // drafts and timers live in memory only, like the keys.
 export default function Conversation({ me, peer, users, socket, memory, activity, startWithNumber, onBack, onProfile }) {
-  const name = peer.displayName || peer.username;
+  const name = peer.nickname || peer.displayName || peer.username;
+  const myName = peer.myNickname || 'Me'; // what they chose to call you here
   const [events, setEvents] = useState(new Map());
+  const arrived = useRef(new Set()); // sent or received while this chat is open, so only these animate in
+  const stick = useRef(true);
   const [scheduled, setScheduled] = useState([]);
   const [draft, setDraft] = useState(memory.drafts[peer.username] || '');
   const [timer, setTimer] = useState(memory.timers[peer.username] || 0);
@@ -92,7 +95,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   });
   const messages = useMemo(() => buildThread(events.values()), [events]);
   const now = Date.now();
-  const visible = messages.filter((m) => !m.body.ttl || now < m.ts + m.body.ttl * 1000);
+  const visible = messages.filter((m) => (!m.expiresAt || now < m.expiresAt) && (!m.body.ttl || now < m.ts + m.body.ttl * 1000));
   const pinned = visible.filter((m) => m.pinned);
   const find = (id) => visible.find((m) => m.id === id);
   const fail = (e) => setStatus(e.message || String(e));
@@ -117,7 +120,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
 
   useEffect(() => {
     const ours = (e) => [e.from, e.to].includes(peer.username) && [e.from, e.to].includes(me.username);
-    const onMessage = (e) => { if (ours(e)) { merge([e]); seen([e]); setScheduled((l) => l.filter((x) => x.id !== e.id)); } };
+    const onMessage = (e) => { if (ours(e)) { arrived.current.add(e.id); merge([e]); seen([e]); setScheduled((l) => l.filter((x) => x.id !== e.id)); } };
     const onDeleted = ({ ids }) => {
       setEvents((old) => new Map([...old].filter(([id]) => !ids.includes(id))));
       setScheduled((l) => l.filter((x) => !ids.includes(x.id)));
@@ -145,7 +148,17 @@ export default function Conversation({ me, peer, users, socket, memory, activity
 
   // Keep the newest message in view, but leave the reader alone when they have scrolled up.
   const last = visible.at(-1)?.id;
-  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [last]);
+  useEffect(() => {
+    stick.current = true;
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: arrived.current.has(last) ? 'smooth' : 'auto' });
+  }, [last]);
+  // When the keyboard, a panel or a late picture changes the space, stay with the newest message.
+  useEffect(() => {
+    const box = list.current;
+    const watch = new ResizeObserver(() => { if (stick.current) box.scrollTop = box.scrollHeight; });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
   useEffect(() => {
     if (!status || status.endsWith('…')) return;
     const t = setTimeout(() => setStatus(''), 5000);
@@ -204,7 +217,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
     if (busy) signal('uploading');
     try {
       setStatus('Encrypting and uploading…');
-      await compose({ file: await uploadFile(peer.username, bytes, fileName, sendAt ? 0 : timer, once), ...extra });
+      await compose({ file: await uploadFile(peer.username, bytes, fileName, sendAt ? 0 : timer, once, sendAt ? new Date(sendAt).getTime() : 0), ...extra });
       setPanel('');
     } catch (e) { setStatus('Not sent: ' + e.message); }
     finally { clearInterval(busy); signal('none'); }
@@ -258,7 +271,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         await post({ ...(text !== undefined && { text }), ...(sticker && { sticker }), ...(copyOf && { file: copyOf }), forwarded: true }, { to, seconds: 0 });
       }
       setSelected(null);
-      setStatus(`Forwarded to ${to.displayName || to.username}`);
+      setStatus(`Forwarded to ${to.nickname || to.displayName || to.username}`);
     } catch (e) { setStatus('Not forwarded: ' + e.message); }
   }
 
@@ -351,7 +364,8 @@ export default function Conversation({ me, peer, users, socket, memory, activity
       <Icon name="pin" /><span className="clip">{summary(pinned.at(-1).body)}</span>{pinned.length > 1 && <small>{pinned.length} pinned</small>}
     </button>}
 
-    <div className="messages" ref={list}>
+    <div className="messages" ref={list} onScroll={(e) => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }}>
+      <p className="day">Messages disappear after 24 hours</p>
       {!visible.length && <div className="starters">
         <Avatar name={peer.username} v={peer.avatar} />
         <p className="note">Nothing here yet. Only you and {name} can read what comes next.</p>
@@ -366,14 +380,14 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         const reactions = Object.entries(m.reactions);
         return <Fragment key={m.id}>
           {newDay && <div className="day">{day(m.ts)}</div>}
-          {first && <div className={'who' + (own ? ' mine' : '')}>{own ? 'Me' : name}</div>}
-          <div id={'m-' + m.id} className={'msg' + (own ? ' mine' : '') + (m.bad ? ' bad' : '') + (selected?.has(m.id) ? ' selected' : '')}
+          {first && <div className={'who' + (own ? ' mine' : '')}>{own ? myName : name}</div>}
+          <div id={'m-' + m.id} className={'msg' + (own ? ' mine' : '') + (m.bad ? ' bad' : '') + (selected?.has(m.id) ? ' selected' : '') + (arrived.current.has(m.id) ? ' fresh' : '')}
             onClick={(e) => tap(e, m)}>
             {selected && <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggle(m.id)} aria-label="Select message" />}
             <div className="body">
               {m.body.forwarded && <small className="tag">↪ Forwarded</small>}
               {m.body.reply && <button className="quote" onClick={() => quoted && jump(quoted.id)}>
-                <b>{quoted ? (quoted.from === me.username ? 'Me' : name) : 'Reply'}</b>
+                <b>{quoted ? (quoted.from === me.username ? myName : name) : 'Reply'}</b>
                 <span className="clip">{quoted ? summary(quoted.body) : 'Original message unavailable'}</span>
               </button>}
               {content(m)}
@@ -482,7 +496,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
     {forwarding && <div className="sheet" onClick={() => setForwarding(null)}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
         <h3>Forward to</h3>
-        {users.map((u) => <button key={u.username} className="pick" onClick={() => forward(u)}><Avatar name={u.username} v={u.avatar} />{u.displayName || u.username}</button>)}
+        {users.map((u) => <button key={u.username} className="pick" onClick={() => forward(u)}><Avatar name={u.username} v={u.avatar} />{u.nickname || u.displayName || u.username}</button>)}
         <button className="glass" onClick={() => setForwarding(null)}>Cancel</button>
       </div>
     </div>}

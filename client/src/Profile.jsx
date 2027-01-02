@@ -5,6 +5,7 @@ import { lastSeenText, stateOf, statusOf } from './presence.js';
 import EditProfile from './EditProfile.jsx';
 import QR from './QR.jsx';
 import { FriendActions } from './Friends.jsx';
+import Rename from './Rename.jsx';
 import { birthdayLabel, daysUntilBirthday } from './birthday.js';
 import { burst } from './fx.js';
 
@@ -18,7 +19,7 @@ const countdown = (n) => n === 0 ? 'Today! 🎉' : n === 1 ? 'Tomorrow 🎈' : `
 const Tile = ({ icon, label, wide, children }) => <div className={wide ? 'wide' : ''}><i aria-hidden="true">{icon}</i><dt>{label}</dt><dd>{children}</dd></div>;
 
 // version changes whenever anyone's profile or presence changes, so the page stays current.
-export default function Profile({ username, version, onClose, onMessage, onFriendsChanged, children }) {
+export default function Profile({ username, version, onClose, onMessage, onFriendsChanged, friend, children }) {
   const [data, setData] = useState(null);
   const [editing, setEditing] = useState(false);
   const [qr, setQr] = useState(false);
@@ -46,11 +47,13 @@ export default function Profile({ username, version, onClose, onMessage, onFrien
         <button className="face hello" onClick={(e) => burst(e.currentTarget, ['💖', '✨', '👋'])} aria-label="Say hi">
           <Avatar name={username} v={data.avatar} />{data.online && <span className={'live ' + stateOf(data)} title={lastSeenText(data)} />}
         </button>
-        <h2>{data.displayName || username}</h2>
+        <h2>{friend?.nickname || data.displayName || username}</h2>
+        {friend?.nickname && <p className="handle">Their own name: {data.displayName || username}</p>}
         <p className="handle">@{username}{lastSeenText(data) && ' · ' + lastSeenText(data)}</p>
         {statusOf(data) && <p className="status">{statusOf(data)}</p>}
         <div className="actions">
           {data.own ? <button onClick={() => setEditing(true)}>✏️ Edit profile</button> : <button onClick={() => onMessage(username)}>💬 Message</button>}
+          {!data.own && friend && <Rename username={username} current={friend.nickname || ''} real={data.displayName || username} onChange={onFriendsChanged} />}
           <button className="glass" onClick={() => setQr(true)}>🔗 Share</button>
         </div>
         {data.private && <p className="note">🔒 This profile is private.</p>}

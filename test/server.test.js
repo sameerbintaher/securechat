@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 import { io } from 'socket.io-client';
 import * as C from '../shared/crypto.js';
 import { createServer } from '../server/app.js';
-import { Invite, Message, Photo, User, Friendship, Migration } from '../server/models.js';
+import { Invite, Message, Photo, User, Friendship, Migration, File, Notice } from '../server/models.js';
 import { sha256 } from '../server/security.js';
 import { befriend, migrateFriends } from '../server/friends.js';
 
@@ -469,6 +469,52 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
       await drop(id);
       assert.equal((await call('/files/' + id, { cookie: fay.cookie })).status, left, 'recipient delete ' + query);
     }
+    const day = 86400_000;
+    const left = (at, from = Date.now()) => Math.abs(new Date(at).getTime() - from - day) < 10_000;
+    for (const meta of [{}, { ttl: 604800 }]) {
+      const kept = await write(fay, gil, meta);
+      assert.ok(left((await Message.findOne({ id: kept.id }).lean()).expiresAt), 'a message lasts one day at most');
+      assert.ok(left((await history(gil, 'fay')).find((m) => m.id === kept.id).expiresAt), 'the browser is told when');
+    }
+    const at = Date.now() + 5 * day;
+    const planned = await write(fay, gil, { later: true }, at);
+    assert.ok(left((await Message.findOne({ id: planned.id }).lean()).expiresAt, at), 'a scheduled one counts from delivery');
+    const expiryOf = async (query) => (await File.findOne({ fileId: await upload(query) }).lean()).expiresAt;
+    assert.ok(left(await expiryOf('')), 'a file lasts one day');
+    assert.ok(left(await expiryOf('&ttl=604800')));
+    assert.ok(left(await expiryOf('&at=' + at), at), 'a scheduled file outlives the wait');
+
+    const stale = await upload('');
+    await File.updateOne({ fileId: stale }, { expiresAt: new Date(Date.now() - 1000) });
+    assert.equal((await call('/files/' + stale, { cookie: gil.cookie })).status, 404, 'an expired file is not served');
+    await User.updateOne({ username: 'fay' }, { storageUsed: 200 * 1024 * 1024 });
+    assert.ok(await upload(''), 'expired files stop counting against the quota');
+
+    const notices = async (who) => (await call('/notices', { cookie: who.cookie })).json();
+    const cleared = (list) => list.filter((n) => n.kind === 'cleared');
+    assert.equal(cleared(await notices(gil)).length, 0, 'nothing is announced before it has disappeared');
+    await Notice.updateMany({ kind: 'cleared', username: { $in: ['fay', 'gil'] } }, { at: new Date(Date.now() - 1000) });
+    const mine = cleared(await notices(gil));
+    assert.ok(mine.length && mine.every((n) => n.peer === 'fay' && !n.read));
+    assert.ok(cleared(await notices(fay)).length, 'both people are told');
+    await call('/notices/read', { cookie: gil.cookie, body: {} });
+    assert.ok((await notices(gil)).every((n) => n.read));
+    await fetch(`${base}/api/notices`, { method: 'DELETE', headers: { origin, cookie: gil.cookie } });
+    assert.equal((await notices(gil)).length, 0);
+    assert.ok((await notices(fay)).length, 'clearing yours leaves theirs');
+
+    const rename = (who, peer, name) => fetch(`${base}/api/friends/${peer}/name`, { method: 'PUT',
+      headers: { origin, cookie: who.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+    const seenBy = async (who, peer) => (await (await call('/users', { cookie: who.cookie })).json()).find((u) => u.username === peer);
+    assert.equal((await rename(fay, 'gil', 'Gilly')).status, 200);
+    assert.equal((await seenBy(fay, 'gil')).nickname, 'Gilly');
+    assert.equal((await seenBy(gil, 'fay')).myNickname, 'Gilly', 'both sides see it');
+    assert.equal((await seenBy(gil, 'fay')).nickname, '');
+    assert.equal((await rename(fay, 'alice', 'x')).status, 404, 'only a friend can be renamed');
+    assert.equal((await rename(fay, 'gil', 'x'.repeat(41))).status, 400);
+    assert.equal((await rename(fay, 'gil', '')).status, 200);
+    assert.equal((await seenBy(gil, 'fay')).myNickname, '');
+
     fay.socket.close();
     gil.socket.close();
   });

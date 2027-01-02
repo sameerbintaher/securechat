@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import express from 'express';
 import helmet from 'helmet';
+import { noticeRoutes, announceDue } from './notices.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
@@ -11,9 +12,9 @@ import { User, Session, Invite, Message, File, Photo, Report, PushSub, Friendshi
 import { profileRoutes, card } from './profiles.js';
 import { presenceSocket } from './presence.js';
 import { createPush } from './push.js';
-import { friendRoutes, friendNames, areFriends, befriend, migrateFriends } from './friends.js';
+import { friendRoutes, friendNames, areFriends, befriend, migrateFriends, chatNames } from './friends.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
-import { messageRoutes, messageSocket, deliverDue, TIMERS } from './messages.js';
+import { messageRoutes, messageSocket, deliverDue, TIMERS, MONTH, expiry } from './messages.js';
 import { createInvite, removeAccount } from './accounts.js';
 
 export const MAX_FILE = 10 * 1024 * 1024;
@@ -153,7 +154,8 @@ export async function createServer({ origin, secret, production = false, staticD
 
   api.get('/users', auth, async (req, res) => {
     const users = await User.find({ username: { $in: await friendNames(req.user) } }).sort({ username: 1 }).limit(200).lean();
-    res.json(users.map((u) => ({ ...card(io, u), signPublic: u.signPublic, boxPublic: u.boxPublic })));
+    const names = await chatNames(req.user);
+    res.json(users.map((u) => ({ ...card(io, u), ...names.get(u.username), signPublic: u.signPublic, boxPublic: u.boxPublic })));
   });
 
   profileRoutes(api, { auth, getIo: () => io });
@@ -181,25 +183,42 @@ export async function createServer({ origin, secret, production = false, staticD
   push.routes(api, { auth });
   friendRoutes(api, { auth, getIo: () => io, notify: push.notify });
   messageRoutes(api, { auth, adminOnly, getIo: () => io });
+  noticeRoutes(api, { auth, getIo: () => io });
 
   api.post('/files', auth, express.raw({ type: 'application/octet-stream', limit: MAX_FILE + 64 }), async (req, res) => {
     const recipient = username.parse(req.query.to);
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'empty file' });
     if (!await areFriends(req.user, recipient)) return res.status(404).json({ error: 'no such user' });
     const size = req.body.length;
-    const ok = await User.findOneAndUpdate(
+    const take = () => User.findOneAndUpdate(
       { username: req.user, storageUsed: { $lte: QUOTA - size } }, { $inc: { storageUsed: size } });
+    let ok = await take();
+    if (!ok) {
+      // Files that expired on their own were never subtracted, so count what is really there.
+      const [used] = await File.aggregate([
+        { $match: { owner: req.user, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } },
+        { $group: { _id: null, size: { $sum: { $binarySize: '$data' } } } },
+      ]);
+      await User.updateOne({ username: req.user }, { storageUsed: used?.size || 0 });
+      ok = await take();
+    }
     if (!ok) return res.status(413).json({ error: 'storage quota reached' });
     const fileId = token(18);
     const ttl = Number(req.query.ttl) || 0;
-    const expiresAt = TIMERS.includes(ttl) && ttl ? new Date(Date.now() + ttl * 1000) : null;
+    // A file for a scheduled message gets its day from the time the message will be sent.
+    const at = Number(req.query.at) || 0;
+    const from = at > Date.now() && at <= Date.now() + MONTH ? at : Date.now();
+    const expiresAt = expiry(from, TIMERS.includes(ttl) ? ttl : 0);
     await File.create({ fileId, owner: req.user, recipient, data: req.body, expiresAt, once: req.query.once === '1' });
     res.json({ fileId });
   });
 
   api.get('/files/:id', auth, async (req, res) => {
     const id = z.string().regex(/^[\w-]{24}$/).parse(req.params.id);
-    const f = await File.findOne({ fileId: id, $or: [{ owner: req.user }, { recipient: req.user }] });
+    const f = await File.findOne({ fileId: id, $and: [
+      { $or: [{ owner: req.user }, { recipient: req.user }] },
+      { $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] },
+    ] });
     if (!f) return res.status(404).json({ error: 'not found' });
     res.type('application/octet-stream').set('Content-Disposition', 'attachment').send(f.data);
   });
@@ -233,7 +252,10 @@ export async function createServer({ origin, secret, production = false, staticD
     messageSocket(io, socket, push.notify);
   });
 
-  const due = setInterval(() => deliverDue(io, push.notify).catch(() => {}), scheduleMs);
+  const due = setInterval(() => {
+    deliverDue(io, push.notify).catch(() => {});
+    announceDue(io, push.notify).catch(() => {});
+  }, scheduleMs);
   due.unref();
   server.on('close', () => clearInterval(due));
 

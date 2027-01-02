@@ -17,7 +17,8 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 - One-to-one text, photos, GIFs and files (up to 10 MB each)
 - Reply, edit, forward, copy, pin, star (saved messages), reactions
 - Delete for me or for everyone, undo send, select several and delete at once
-- Disappearing messages (30 seconds to 1 week), view-once messages, scheduled messages
+- Every message and file disappears after 24 hours, or sooner with a 30 second, 5 minute or 1 hour timer
+- View-once and scheduled messages
 - Click to view for received pictures
 - Emoji, built-in stickers, your own stickers, **bold**, *italic* and `code`
 - Delivery and read marks, timestamps, drafts
@@ -28,6 +29,7 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 - Nobody sees you until you are friends
 - Friend requests by username, QR code or profile link
 - Remove or block
+- Rename a friend: both of you see the name in your chat, nobody else does
 - Safety numbers to check you are talking to the right person
 
 **Profiles**
@@ -41,6 +43,7 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 - Available, busy, away, do not disturb, and a custom status that can expire
 
 **App**
+- A notification center: when messages disappear and when someone accepts your request
 - Push notifications and a message sound
 - Can be added to the Home Screen
 - Light and dark mode, animations (off when your device asks for reduced motion)
@@ -105,9 +108,11 @@ The server enforces this for the contact list, profiles, photos, presence, typin
 - Asking for a username that does not exist looks the same as asking for one that does.
 - Removing or blocking hides you from each other and stops messages. Old messages stay stored and reappear if you become friends again.
 - The admin panel lists every username.
+- Names you give a friend are stored unencrypted, so whoever runs the server can read them.
 - When upgrading from a version without friends, people who had exchanged messages, and everyone with the admin, are made friends on first start.
 
 ### Deleting
+- **After 24 hours** the server deletes every message and file, starred ones too. A scheduled message gets its 24 hours from when it is sent. Screenshots, downloads and reports remain, and messages sent before this rule existed stay until cleared.
 - **Delete for everyone, disappearing and view-once** remove the server's copy.
 - **Clear chat** deletes every message between two friends (scheduled and starred ones too) and their files. It cannot reach screenshots, downloads, copied text or forwarded messages. A message already reported to the admin stays in the report.
 - **Reports** send the reported text to the admin unencrypted. The server cannot verify it.
@@ -123,6 +128,8 @@ Off by default. Without it, your keys exist only in the page's memory and a relo
 - A notification says who wrote, never what. It appears on your lock screen, and Apple's or Google's push service delivers it, encrypted to your browser.
 - They keep arriving after the sign-in ends, until you turn them off or sign out.
 - The notification sound is your device's own.
+
+The notification center stores only who and when, never what was said, and forgets it after a week. Disappearing messages are announced once per chat per hour, so a notice can arrive up to an hour after the messages go (later if the server was asleep).
 
 ### Presence
 Online, idle, device type, typing and upload signals pass through the server, which can see them. They are relayed live and not stored (only "last seen" is). Turning off "Show online status" hides them; availability and custom status still show, because you set those on purpose. Do not disturb silences notifications and sounds.

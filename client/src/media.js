@@ -7,9 +7,9 @@ export async function fetchFile(f) {
   return C.decryptFile(await api('/files/' + encodeURIComponent(f.fileId)), f.key, f.nonce);
 }
 
-export async function uploadFile(to, bytes, name, ttl = 0, once = false) {
+export async function uploadFile(to, bytes, name, ttl = 0, once = false, at = 0) {
   const { key, nonce, ct } = C.encryptFile(bytes);
-  const { fileId } = await api(`/files?to=${to}&ttl=${ttl}${once ? '&once=1' : ''}`, { raw: ct });
+  const { fileId } = await api(`/files?to=${to}&ttl=${ttl}${once ? '&once=1' : ''}${at ? `&at=${at}` : ''}`, { raw: ct });
   return { fileId, key, nonce, name: name.slice(0, 200), size: bytes.length };
 }
 

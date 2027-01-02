@@ -1,11 +1,15 @@
 // Everything the server does with messages. It only ever sees ciphertext and delivery bookkeeping.
 import { areFriends } from './friends.js';
+import { clearingLater } from './notices.js';
 import { z } from 'zod';
-import { User, Session, Message, File, Report } from './models.js';
+import { User, Session, Message, File, Report, Notice } from './models.js';
 import { verifyEnvelope } from '../shared/crypto.js';
 
 export const TIMERS = [0, 30, 300, 3600, 86400, 604800];
-const MONTH = 30 * 86400_000;
+export const MONTH = 30 * 86400_000;
+// Nothing is kept longer than a day. A shorter disappearing timer still applies.
+const DAY = 86400;
+export const expiry = (from, ttl) => new Date(from + Math.min(ttl || DAY, DAY) * 1000);
 
 const username = z.string().regex(/^[a-z0-9_]{3,24}$/);
 const text = (max) => z.string().max(max).regex(/^[A-Za-z0-9+/]+={0,2}$/);
@@ -34,11 +38,13 @@ function wire(m, me) {
   const { _id, hiddenFor, starredBy, expiresAt, deliverAt, ...e } = m;
   return {
     ...e, starred: !!starredBy?.includes(me), scheduled: !!deliverAt,
+    expiresAt: expiresAt ? +expiresAt : null,
     deliveredAt: e.deliveredAt || null, readAt: e.readAt || null,
   };
 }
 // The signed fields only, as the recipient's browser expects them.
-const envelopeOf = ({ v, id, from, to, ts, nonce, ct, keys, sig, once }) => ({ v, id, from, to, ts, nonce, ct, keys, sig, once: !!once });
+const envelopeOf = ({ v, id, from, to, ts, nonce, ct, keys, sig, once, expiresAt }) =>
+  ({ v, id, from, to, ts, nonce, ct, keys, sig, once: !!once, expiresAt: expiresAt ? +expiresAt : null });
 
 export function messageRoutes(api, { auth, adminOnly, getIo }) {
   // Clears a chat for both people: every message, scheduled and saved ones too, and every file between them.
@@ -47,6 +53,8 @@ export function messageRoutes(api, { auth, adminOnly, getIo }) {
     const peer = username.parse(req.params.peer);
     if (peer === req.user || !await areFriends(req.user, peer)) return res.status(404).json({ error: 'not found' });
     await Message.deleteMany(between(req.user, peer));
+    // Nothing is left to disappear, so the notices waiting for that go too.
+    await Notice.deleteMany({ kind: 'cleared', at: { $gt: new Date() }, $or: [{ username: req.user, peer }, { username: peer, peer: req.user }] });
     const files = { $or: [{ owner: req.user, recipient: peer }, { owner: peer, recipient: req.user }] };
     const sizes = await File.aggregate([{ $match: files }, { $group: { _id: '$owner', size: { $sum: { $binarySize: '$data' } } } }]);
     await File.deleteMany(files);
@@ -130,13 +138,16 @@ export function messageSocket(io, socket, notify) {
     if (e.from !== me || e.to === me || !onTime || !sender || !verifyEnvelope(e, sender.signPublic)
 ) return { error: 'rejected (check your clock)' };
     if (!await areFriends(me, e.to)) return { error: 'you are not friends' };
+    const expiresAt = expiry(e.ts, meta.ttl); // a scheduled message gets its day from when it is delivered
     await Message.create({
       ...e, once: !!meta.once,
       deliverAt: meta.later ? new Date(e.ts) : null,
-      expiresAt: meta.ttl ? new Date(e.ts + meta.ttl * 1000) : null,
+      expiresAt,
     });
+    // Only the daily clearing is worth announcing, not short timers, edits or reactions.
+    if (!meta.ttl && !meta.quiet) await clearingLater(me, e.to, expiresAt);
     if (!meta.later) {
-      io.to([`user:${e.to}`, `user:${me}`]).emit('message', envelopeOf({ ...e, once: meta.once }));
+      io.to([`user:${e.to}`, `user:${me}`]).emit('message', envelopeOf({ ...e, once: meta.once, expiresAt }));
       if (!meta.quiet) notify(io, e.to, me);
     }
   });

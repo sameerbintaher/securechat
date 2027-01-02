@@ -1,5 +1,6 @@
 // Who may see and reach whom. Nothing about a member is shown to anyone who is not their friend.
 import { rateLimit } from 'express-rate-limit';
+import { accepted } from './notices.js';
 import { z } from 'zod';
 import { User, Friendship, Message, Migration } from './models.js';
 
@@ -13,6 +14,9 @@ export const areFriends = async (x, y) => !!await Friendship.exists({ pair: pair
 export const friendNames = async (me) => (await Friendship.find({ ...mine(me), state: 'friends' }).lean()).map((f) => other(f, me));
 // The socket rooms allowed to hear about someone: their own devices and their friends'.
 export const circle = async (me) => [me, ...await friendNames(me)].map((n) => `user:${n}`);
+// What each side of a friendship is called in their chat, keyed by username. Nobody else sees it.
+export const chatNames = async (me) => new Map((await Friendship.find({ ...mine(me), state: 'friends' }).lean())
+  .map((f) => { const peer = other(f, me); const of = (n) => (Object.hasOwn(f.names || {}, n) ? f.names[n] : ''); return [peer, { nickname: of(peer), myNickname: of(me) }]; }));
 export const askedBy = async (from, me) => !!await Friendship.exists({ pair: pair(from, me), state: 'pending', by: from });
 
 const pairDoc = (x, y) => { const [a, b] = [x, y].sort(); return { pair: `${a}|${b}`, a, b }; };
@@ -61,6 +65,7 @@ export function friendRoutes(api, { auth, getIo, notify }) {
         // They had already asked you, so this is a yes.
         await Friendship.updateOne({ _id: existing._id }, { state: 'friends', $unset: { by: 1 } });
         changed(req.user, username);
+        await accepted(username, req.user);
       }
     }
     res.json({ ok: true });
@@ -71,6 +76,17 @@ export function friendRoutes(api, { auth, getIo, notify }) {
     const f = await Friendship.findOneAndUpdate({ pair: pair(req.user, username), state: 'pending', by: username },
       { state: 'friends', $unset: { by: 1 } });
     if (!f) return res.status(404).json({ error: 'no such request' });
+    changed(req.user, username);
+    await accepted(username, req.user);
+    res.json({ ok: true });
+  });
+
+  api.put('/friends/:username/name', auth, async (req, res) => {
+    const username = Name.parse(req.params.username);
+    const { name } = z.strictObject({ name: z.string().trim().max(40).regex(/^[^\p{Cc}]*$/u) }).parse(req.body);
+    const done = await Friendship.updateOne({ pair: pair(req.user, username), state: 'friends' },
+      name ? { $set: { [`names.${username}`]: name } } : { $unset: { [`names.${username}`]: 1 } });
+    if (!done.matchedCount || username === req.user) return res.status(404).json({ error: 'not found' });
     changed(req.user, username);
     res.json({ ok: true });
   });

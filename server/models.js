@@ -37,8 +37,16 @@ export const Message = model('Message', message);
 
 export const Friendship = model('Friendship', new Schema({
   pair: { type: String, unique: true }, a: { type: String, index: true }, b: { type: String, index: true },
-  state: String, by: String, blockedBy: [String], // state: pending (by = who asked), friends or blocked
+  state: String, by: String, blockedBy: [String], names: Schema.Types.Mixed, // names: what each is called in this chat // state: pending (by = who asked), friends or blocked
 }));
+
+const notice = new Schema({
+  username: String, peer: String, kind: String, // 'cleared' or 'accepted'
+  at: { type: Date, expires: 7 * 86400 }, // not shown before this time, forgotten a week after it
+  sent: { type: Boolean, default: false }, read: { type: Boolean, default: false },
+});
+notice.index({ username: 1, peer: 1, kind: 1, at: 1 });
+export const Notice = model('Notice', notice);
 
 // One-time data changes that have already run.
 export const Migration = model('Migration', new Schema({ name: { type: String, unique: true } }));

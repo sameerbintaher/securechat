@@ -5,8 +5,13 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data.json(); } catch { /* show the plain notice */ }
+  const text = {
+    request: `${data.from} sent you a friend request`,
+    accepted: `${data.from} accepted your friend request`,
+    cleared: `✨ Your messages with ${data.from} disappeared`,
+  }[data.kind];
   e.waitUntil(self.registration.showNotification('SecureChat', {
-    body: data.kind === 'request' ? `${data.from} sent you a friend request` : data.from ? `New message from ${data.from}` : 'New message',
+    body: text || (data.from ? `New message from ${data.from}` : 'New message'),
     icon: '/icon-192.png', tag: data.tag, renotify: !!data.tag,
   }));
 });
