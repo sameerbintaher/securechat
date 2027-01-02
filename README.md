@@ -46,6 +46,7 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 
 **App**
 - Chat bubbles in five colour themes, big emoji, double-tap to send a heart, and confetti for birthdays and other happy messages
+- Voice and video calls between friends, with missed-call notices
 - A notification center: when messages disappear and when someone accepts your request
 - Push notifications and a message sound
 - Can be added to the Home Screen
@@ -138,6 +139,9 @@ Off by default. Without it, your keys exist only in the page's memory and a relo
 
 The notification center stores only who and when, never what was said, and forgets it after a week. Disappearing messages are announced once per chat per hour, so a notice can arrive up to an hour after the messages go (later if the server was asleep).
 
+### Calls
+Audio and video go directly between the two devices, encrypted by WebRTC. The set-up notes are sealed and signed like messages, so the server cannot swap in its own keys. The server does see who called whom and when. A direct connection lets each side's device learn the other's IP address, and Cloudflare's public STUN server sees yours while connecting. Some mobile and office networks need a TURN relay: set `TURN_URL`, `TURN_USERNAME` and `TURN_CREDENTIAL`. A closed app cannot ring; it shows a notification instead.
+
 ### Presence
 Online, idle, device type, typing and upload signals pass through the server, which can see them. They are relayed live and not stored (only "last seen" is). Turning off "Show online status" hides them; availability and custom status still show, because you set those on purpose. Do not disturb silences notifications and sounds.
 
@@ -155,6 +159,7 @@ Online, idle, device type, typing and upload signals pass through the server, wh
 | `APP_ORIGIN` | yes | The exact address people open, such as `https://chat.example.com` |
 | `SERVER_SECRET` | yes | 32 or more random characters. Changing it means turning notifications on again |
 | `ADMIN_USERNAME` | recommended | The username that gets the admin panel |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | no | A TURN relay for calls on strict networks. Several URLs can be separated by commas |
 | `PORT` | no | Defaults to 3000 |
 
 **Register the admin account before inviting anyone**, so that nobody else can take the name.
@@ -190,7 +195,7 @@ Built with React, Vite, Express, Socket.IO, MongoDB and libsodium.
 | `test/` | Automated tests |
 
 ## Limits
-- No password change or reset, group chat, voice or video calls, or GIF search
+- No password change or reset, group chat, group calls, or GIF search
 - A conversation shows its latest 500 messages, counting edits and reactions
 - 200 MB of file storage per person
 - Sign-ins last 12 hours

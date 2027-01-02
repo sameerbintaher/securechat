@@ -11,9 +11,11 @@ import Buddy from './Buddy.jsx';
 import { chime, syncPush, disablePush, pushEndpoint } from './notify.js';
 import NotifySettings from './NotifySettings.jsx';
 import { remember, forget, isRemembered, clearRemembered } from './remember.js';
-import Conversation, { read, receiptsOn } from './Conversation.jsx';
+import Conversation, { read, receiptsOn, keyChanged } from './Conversation.jsx';
 import Saved from './Saved.jsx';
 import Notices from './Notices.jsx';
+import Call from './Call.jsx';
+import * as C from '../../shared/crypto.js';
 import { fitKeyboard } from './keyboard.js';
 import { AddFriend, Requests, Blocked } from './Friends.jsx';
 
@@ -33,6 +35,10 @@ export default function Chat({ me, onLogout }) {
   const [showSaved, setShowSaved] = useState(false);
   const [showNotices, setShowNotices] = useState(false);
   const [notices, setNotices] = useState([]);
+  const [call, setCall] = useState(null);
+  const callRef = useRef(null);
+  callRef.current = call;
+  const seenCalls = useRef(new Set());
   const [receipts, setReceipts] = useState(receiptsOn);
   const memory = useRef({ drafts: {}, timers: {} }); // never written to disk
   const usersRef = useRef([]);
@@ -112,6 +118,21 @@ export default function Chat({ me, onLogout }) {
     s.on('cleared', ({ peer: who }) => {
       delete memory.current.drafts[who];
       setUnread(({ [who]: _, ...rest }) => rest);
+    });
+    s.on('call', async (e) => {
+      if (e.to !== me.username || Math.abs(Date.now() - e.ts) > 90_000) return;
+      const from = usersRef.current.find((u) => u.username === e.from) || (await api('/users').catch(() => [])).find((u) => u.username === e.from);
+      if (!from || keyChanged(me.username, from)) return;
+      let body;
+      try { body = C.decryptMessage(me, from, e); } catch { return; }
+      if (body.type !== 'call' || body.kind !== 'offer' || seenCalls.current.has(body.id)) return;
+      seenCalls.current.add(body.id);
+      if (callRef.current) {
+        const busy = C.encryptMessage(me, from, { type: 'call', kind: 'end', id: body.id, busy: true });
+        return s.emit('call', busy, { kind: 'end' }, () => {});
+      }
+      callRef.current = { id: body.id, username: e.from, video: !!body.video, offer: body.sdp };
+      setCall(callRef.current);
     });
     s.on('notices', ({ fresh }) => {
       loadNotices();
@@ -270,8 +291,13 @@ export default function Chat({ me, onLogout }) {
           <p className="note">Only the two of you can read it.</p>
         </div>
         : <Conversation key={peer.username} me={me} peer={current} users={users} socket={socket.current} memory={memory.current}
-            activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} onKeep={loadUsers} />}
+            activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} onKeep={loadUsers}
+            onCall={(video) => setCall({ id: crypto.randomUUID(), username: peer.username, video })} />}
         {status && <div className="banner">{status}</div>}
+        {call && users.find((u) => u.username === call.username) && (() => {
+          const other = users.find((u) => u.username === call.username);
+          return <Call key={call.id} me={me} peer={other} name={nameOf(other)} call={call} socket={socket.current} onClose={() => setCall(null)} />;
+        })()}
       </main>
     </div>
   );

@@ -690,3 +690,32 @@ button.theme-dot.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); 
 :root { --safe-bottom: env(safe-area-inset-bottom, 0px); }
 .chat aside > nav { margin-bottom: calc(.6rem + var(--safe-bottom)); padding: .35rem; }
 .chat .fab { bottom: calc(var(--safe-bottom) + 5.6rem); }
+
+/* Calls */
+main > header { gap: .25rem; }
+main > header .tool { width: 38px; }
+button.clear-row { justify-content: flex-start; background: none; color: var(--red); }
+.call { position: fixed; z-index: 45; top: var(--app-top, 0px); left: 0; right: 0; height: var(--app-height, 100dvh); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(2.5rem + env(safe-area-inset-top)) 1rem calc(1.8rem + var(--safe-bottom)); background: linear-gradient(160deg, #3b1d4e, #7a2f63 55%, #d2607f); color: #fff; text-align: center; animation: fade .25s ease both; }
+.call-remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
+.call.video.live-call .call-remote { opacity: 1; }
+.call-self { position: absolute; z-index: 2; top: calc(1rem + env(safe-area-inset-top)); right: 1rem; width: 104px; aspect-ratio: 3 / 4; border: 3px solid #fff; border-radius: 20px; object-fit: cover; background: #000; transform: scaleX(-1); box-shadow: 0 8px 24px #0006; }
+.call-self.off { opacity: .25; }
+.call-self.waiting { visibility: hidden; }
+.call-who { position: relative; z-index: 1; display: grid; justify-items: center; gap: .4rem; margin-top: 2rem; }
+.call-who h2 { margin: 1.4rem 0 0; font-size: 1.9rem; font-weight: 800; overflow-wrap: anywhere; }
+.call-who p { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.call-who small { opacity: .7; }
+.call-face { position: relative; display: grid; }
+.call-face .avatar { width: 128px; height: 128px; border: 4px solid #fff; animation: bob 2.4s ease-in-out infinite; }
+.call-face::before, .call-face::after { content: ''; position: absolute; inset: 0; border: 3px solid #ffffff90; border-radius: 50%; animation: halo 2s ease-out infinite; }
+.call-face::after { animation-delay: 1s; }
+.call.video.live-call .call-face { display: none; }
+.call.video.live-call .call-who { margin: 0; align-self: flex-start; justify-items: start; text-shadow: 0 1px 6px #000; }
+.call.video.live-call .call-who h2 { margin: 0; font-size: 1.2rem; } .call.video.live-call .call-who small { display: none; }
+.call-buttons { position: relative; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 1.1rem; }
+.call-buttons button { display: grid; justify-items: center; gap: .35rem; padding: 0; background: none; color: #fff; font-size: .74rem; text-shadow: 0 1px 4px #0008; animation: rise .45s var(--spring) both; }
+.call-buttons i { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: #ffffff33; font-style: normal; font-size: 1.6rem; backdrop-filter: blur(8px); }
+.call-buttons button.on i { background: #fff; }
+.call-buttons .call-end i { background: var(--red); }
+.call-buttons .call-end .icon { rotate: 135deg; }
+.call-buttons .call-yes i { background: #22b573; animation: hop 1s ease-in-out infinite; }

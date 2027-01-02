@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { noticeRoutes, announceDue } from './notices.js';
 import { isKept } from './keep.js';
+import { callDesk } from './calls.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { parseCookie } from 'cookie';
 import { Server } from 'socket.io';
@@ -33,7 +34,7 @@ const Register = z.strictObject({
   keyBundle: z.strictObject({ nonce: b64(24), ct: text(600) }),
 });
 const Login = z.strictObject({ username, authKey: b64(32) });
-export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername, scheduleMs = 10_000, pushSend }) {
+export async function createServer({ origin, secret, production = false, staticDir, authLimit = 20, clientIpHeader, adminUsername, scheduleMs = 10_000, pushSend, turn }) {
   await sodium.ready;
   const app = express();
   const server = http.createServer(app);
@@ -185,6 +186,8 @@ export async function createServer({ origin, secret, production = false, staticD
   friendRoutes(api, { auth, getIo: () => io, notify: push.notify });
   messageRoutes(api, { auth, adminOnly, getIo: () => io });
   noticeRoutes(api, { auth, getIo: () => io });
+  // Free address discovery is enough on most networks; a relay (TURN) is needed on the strict ones.
+  api.get('/ice', auth, (req, res) => res.json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, ...(turn?.urls ? [turn] : [])] }));
 
   api.post('/files', auth, express.raw({ type: 'application/octet-stream', limit: MAX_FILE + 64 }), async (req, res) => {
     const recipient = username.parse(req.query.to);
@@ -244,6 +247,7 @@ export async function createServer({ origin, secret, production = false, staticD
       cb(null, o ? o === origin : req.headers['sec-fetch-site'] === 'same-origin');
     },
   });
+  const calls = callDesk(io, push.notify);
   io.use(async (socket, next) => {
     const s = await sessionFrom(socket.request.headers.cookie);
     if (!s) return next(new Error('not signed in'));
@@ -254,6 +258,7 @@ export async function createServer({ origin, secret, production = false, staticD
     socket.join([`user:${socket.data.username}`, `session:${socket.data.tokenHash}`]);
     presenceSocket(io, socket);
     messageSocket(io, socket, push.notify);
+    calls.connect(socket);
   });
 
   const due = setInterval(() => {

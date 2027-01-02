@@ -8,7 +8,7 @@ if (!MONGO_URL || !APP_ORIGIN || !SERVER_SECRET || SERVER_SECRET.length < 32) {
   process.exit(1);
 }
 await mongoose.connect(MONGO_URL);
-const { server } = await createServer({
+const { server } = await createServer({ turn: process.env.TURN_URL && { urls: process.env.TURN_URL.split(','), username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL },
   origin: APP_ORIGIN, secret: SERVER_SECRET, production: NODE_ENV === 'production',
   staticDir: path.resolve(import.meta.dirname, '../dist'),
   adminUsername: ADMIN_USERNAME?.trim().toLowerCase(),

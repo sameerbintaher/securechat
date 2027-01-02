@@ -9,6 +9,7 @@ const KINDS = {
   keep: ['📌', (name) => <><b>{name}</b> wants to keep your chat</>, 'Open the chat to agree, or do nothing and it clears as usual.'],
   kept: ['📌', (name) => <>Your chat with <b>{name}</b> is now kept</>, 'You both agreed.'],
   unkept: ['⏳', (name) => <><b>{name}</b> turned off keeping your chat</>, 'Its messages go within 24 hours.'],
+  missed: ['📵', (name) => <>Missed call from <b>{name}</b></>, 'Open the chat to call back.'],
   accepted: ['🤝', (name) => <><b>{name}</b> accepted your friend request</>, 'Say hello!'],
 };
 const ago = (at) => {

@@ -11,6 +11,8 @@ self.addEventListener('push', (e) => {
     cleared: `✨ Your messages with ${data.from} disappeared`,
     keep: `${data.from} wants to keep your chat`,
     kept: `Your chat with ${data.from} is now kept`,
+    call: `📞 ${data.from} is calling you`,
+    missed: `📵 Missed call from ${data.from}`,
     unkept: `Your chat with ${data.from} will clear again`,
   }[data.kind];
   e.waitUntil(self.registration.showNotification('SecureChat', {

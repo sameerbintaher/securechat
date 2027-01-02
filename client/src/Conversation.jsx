@@ -32,7 +32,7 @@ const summary = (b) => b.once ? 'View once message' : b.text ?? (b.sticker === t
 // Remember each contact's keys the first time we see them; warn loudly if they ever change.
 const pinKey = (me, peer) => `pin:${me}:${peer}`;
 const fingerprint = (u) => `${u.signPublic}.${u.boxPublic}`;
-function keyChanged(me, u) {
+export function keyChanged(me, u) {
   try {
     const saved = localStorage.getItem(pinKey(me, u.username));
     if (!saved) localStorage.setItem(pinKey(me, u.username), fingerprint(u));
@@ -50,7 +50,7 @@ export function read(me, peer, e) {
 }
 
 // drafts and timers live in memory only, like the keys.
-export default function Conversation({ me, peer, users, socket, memory, activity, startWithNumber, onBack, onProfile, onKeep }) {
+export default function Conversation({ me, peer, users, socket, memory, activity, startWithNumber, onBack, onProfile, onKeep, onCall }) {
   const name = peer.nickname || peer.displayName || peer.username;
   const myName = peer.myNickname || 'Me'; // what they chose to call you here
   const [events, setEvents] = useState(new Map());
@@ -378,7 +378,8 @@ export default function Conversation({ me, peer, users, socket, memory, activity
           <span className="face"><Avatar name={peer.username} v={peer.avatar} />{peer.online && <span className={'live ' + stateOf(peer)} />}</span>
           <span className="title"><b>{name}</b><small className={activity ? 'doing' : ''} title={statusOf(peer)}><Icon name="lock" />{ACTIVITY[activity] || lastSeenText(peer) || 'Encrypted'}</small></span>
         </button>
-        <button className="tool" onClick={() => setClearing(true)} title="Clear chat" aria-label="Clear chat"><Icon name="trash" /></button>
+        <button className="tool" onClick={() => onCall(false)} disabled={changed} title="Voice call" aria-label="Voice call"><Icon name="phone" /></button>
+        <button className="tool" onClick={() => onCall(true)} disabled={changed} title="Video call" aria-label="Video call"><Icon name="video" /></button>
         <button className={'tool' + (showNumber ? ' on' : '')} onClick={() => setShowNumber(!showNumber)} title="Safety number" aria-label="Safety number"><Icon name="shield" /></button>
       </>}
     </header>
@@ -491,6 +492,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
           {THEMES.map((t) => <button key={t} type="button" className={'theme-dot theme-' + t + (t === theme ? ' on' : '')} aria-label={t + ' colours'} aria-pressed={t === theme}
             onClick={(e) => { localStorage.setItem('chat-theme', t); setTheme(t); burst(e.currentTarget, ['✨', '🎨']); }} />)}
         </span></div>
+        <button type="button" className="choice clear-row" onClick={() => { setPanel(''); setClearing(true); }}>🗑 Clear chat</button>
         <label className="choice">👁 Next message is view once<input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} /></label>
       </div>}
       {(panel === 'emoji' || panel === 'stickers') && !changed && <div className="panel">

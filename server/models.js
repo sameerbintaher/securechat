@@ -42,7 +42,7 @@ export const Friendship = model('Friendship', new Schema({
 }));
 
 const notice = new Schema({
-  username: String, peer: String, kind: String, // 'cleared', 'accepted', 'keep', 'kept' or 'unkept'
+  username: String, peer: String, kind: String, // 'cleared', 'accepted', 'keep', 'kept', 'unkept' or 'missed'
   at: { type: Date, expires: 7 * 86400 }, // not shown before this time, forgotten a week after it
   sent: { type: Boolean, default: false }, read: { type: Boolean, default: false },
 });

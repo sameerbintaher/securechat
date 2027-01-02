@@ -16,7 +16,7 @@ const username = z.string().regex(/^[a-z0-9_]{3,24}$/);
 const text = (max) => z.string().max(max).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 const b64 = (bytes) => z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/)
   .refine((s) => Buffer.from(s, 'base64').length === bytes);
-const Envelope = z.strictObject({
+export const Envelope = z.strictObject({
   v: z.literal(1), id: text(24), from: username, to: username, ts: z.number().int(),
   nonce: b64(24), ct: text(24000),
   keys: z.strictObject({ from: b64(80), to: b64(80) }), sig: b64(64),

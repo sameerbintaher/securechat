@@ -539,6 +539,28 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     assert.ok(left(await end(fresh.id)), 'ending the friendship ends the keeping');
     assert.equal((await keep(fay, 'gil', true)).status, 404);
 
+    await befriend('fay', 'gil');
+    const note = (from, to, kind) => C.encryptMessage(from.identity, to.identity, { type: 'call', kind, id: 'c1' });
+    const ring = (from, to, kind) => from.socket.emitWithAck('call', note(from, to, kind), { kind });
+    assert.equal((await (await call('/ice', { cookie: fay.cookie })).json()).iceServers.length, 1);
+    let heard = next(gil, 'call');
+    assert.deepEqual(await ring(fay, gil, 'offer'), { ok: true });
+    assert.equal((await heard).from, 'fay');
+    // A second window of the callee, opened while it is still ringing, hears it too.
+    const second = io(base, { transports: ['websocket'], extraHeaders: { cookie: gil.cookie, origin }, reconnection: false });
+    assert.equal((await new Promise((r) => second.once('call', r))).from, 'fay');
+    second.close();
+    heard = next(fay, 'call');
+    assert.deepEqual(await ring(gil, fay, 'answer'), { ok: true });
+    await heard;
+    const missedBy = async () => (await notices(gil)).filter((n) => n.kind === 'missed').length;
+    assert.equal(await missedBy(), 0);
+    await ring(fay, gil, 'offer');
+    await ring(fay, gil, 'end');
+    assert.equal(await missedBy(), 1, 'giving up before an answer is a missed call');
+    assert.ok((await fay.socket.emitWithAck('call', note(gil, fay, 'offer'), { kind: 'offer' })).error, 'cannot speak for someone else');
+    assert.ok((await ring(fay, { identity: alice.identity }, 'offer')).error, 'strangers cannot be called');
+
     fay.socket.close();
     gil.socket.close();
   });
