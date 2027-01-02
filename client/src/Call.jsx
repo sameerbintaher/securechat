@@ -31,7 +31,6 @@ export default function Call({ me, peer, call, socket, name, onClose }) {
   const [mini, setMini] = useState(false);
   const [theirs, setTheirs] = useState({}); // what the friend has switched off
   const [floating, setFloating] = useState([]);
-  const [earpiece, setEarpiece] = useState(null); // { id, on } when the device offers one
   const channel = useRef(null), face = useRef(null), mine = useRef({ muted: false, camera: call.video });
 
   // Reactions and mute notices go straight to the other device, over the call's own encrypted link.
@@ -40,20 +39,6 @@ export default function Call({ me, peer, call, socket, name, onClose }) {
     const id = crypto.randomUUID();
     setFloating((list) => [...list.slice(-14), { id, emoji, lane: Math.floor(Math.random() * 6) }]);
     setTimeout(() => setFloating((list) => list.filter((f) => f.id !== id)), 2600);
-  }
-  async function findEarpiece() {
-    if (!remoteView.current?.setSinkId) return;
-    const found = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audiooutput' && /receiver|earpiece/i.test(d.label));
-    if (!found) return;
-    const on = !call.video;
-    if (on) await remoteView.current.setSinkId(found.deviceId);
-    setEarpiece({ id: found.deviceId, on });
-  }
-  async function speaker() {
-    try {
-      await remoteView.current.setSinkId(earpiece.on ? '' : earpiece.id);
-      setEarpiece({ ...earpiece, on: !earpiece.on });
-    } catch { /* the device refused */ }
   }
 
   function send(kind, extra) {
@@ -100,7 +85,7 @@ export default function Call({ me, peer, call, socket, name, onClose }) {
     let joined = false;
     conn.onconnectionstatechange = () => {
       if (conn.connectionState === 'connected') {
-        if (!joined) { burst(face.current, ['✨', '💛', '🎉']); findEarpiece().catch(() => {}); }
+        if (!joined) { burst(face.current, ['✨', '💛', '🎉']); }
         joined = true; setState('live');
       }
       if (conn.connectionState === 'failed') finish(joined ? 'The call dropped.' : 'Could not connect. One of your networks may block calls.', true);
@@ -237,7 +222,6 @@ export default function Call({ me, peer, call, socket, name, onClose }) {
       </> : <>
         {!mini && <>
           <button className={muted ? 'on' : ''} onClick={() => toggle('audio', muted, () => setMuted(!muted))} aria-pressed={muted}><i>{muted ? '🔇' : '🎙️'}</i>{muted ? 'Unmute' : 'Mute'}</button>
-          {earpiece && <button className={earpiece.on ? '' : 'on'} onClick={speaker} aria-pressed={!earpiece.on}><i>🔊</i>Speaker</button>}
           {call.video && <button className={camera ? '' : 'on'} onClick={() => toggle('video', !camera, () => setCamera(!camera))} aria-pressed={!camera}><i>{camera ? '📹' : '🚫'}</i>Camera</button>}
           {call.video && <button onClick={flip}><i>🔄</i>Flip</button>}
         </>}
