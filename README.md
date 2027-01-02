@@ -45,6 +45,7 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 - Available, busy, away, do not disturb, and a custom status that can expire
 
 **App**
+- Chat bubbles in five colour themes, big emoji, double-tap to send a heart, and confetti for birthdays and other happy messages
 - A notification center: when messages disappear and when someone accepts your request
 - Push notifications and a message sound
 - Can be added to the Home Screen

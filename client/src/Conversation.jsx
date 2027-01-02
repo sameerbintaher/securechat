@@ -6,13 +6,19 @@ import { Icon, Avatar, Sheet } from './ui.jsx';
 import { lastSeenText, stateOf, statusOf, ACTIVITY } from './presence.js';
 import Rich from './Rich.jsx';
 import Countdown from './Countdown.jsx';
-import { burst } from './fx.js';
+import Buddy from './Buddy.jsx';
+import { burst, celebrate } from './fx.js';
 import { Attachment, Viewer, isPicture, Sticker, StickerImage, STICKERS } from './Media.jsx';
 import { MAX_FILE, uploadFile, fetchFile, customStickers, saveStickers, makeSticker, dataBytes } from './media.js';
 
 const QUICK = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
 const EMOJI = '😀 😁 😂 🤣 😊 😍 🥰 😘 😎 🤓 🤔 🤨 😐 🙄 😴 🤤 😢 😭 😤 😡 🤯 😳 🥺 😱 🤗 🤭 🫡 😇 🥳 😅 😉 🙃 👍 👎 👌 ✌️ 🤞 👏 🙌 🙏 💪 👋 🤝 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 🔥 ✨ 🎉 🎂 🎁 🌹 🌙 ☀️ ☕ 🍕 🍔 🍜 ⚽ 🎮 🎧 📷 ✈️ 🏠 💯 ✅ ❌ ❓ 👀'.split(' ');
 export const TIMERS = [[0, '24 hours'], [30, '30 sec'], [300, '5 min'], [3600, '1 hour']];
+
+const THEMES = ['candy', 'ocean', 'mint', 'grape', 'sunset'];
+const savedTheme = () => { try { return THEMES.find((t) => t === localStorage.getItem('chat-theme')) || THEMES[0]; } catch { return THEMES[0]; } };
+// One to three emoji on their own are shown big, without a bubble.
+const jumbo = (text) => typeof text === 'string' && /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f|\s)+$/u.test(text) && [...new Intl.Segmenter().segment(text.replace(/\s/g, ''))].length <= 3;
 
 const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function day(ts) {
@@ -50,6 +56,9 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   const [events, setEvents] = useState(new Map());
   const arrived = useRef(new Set()); // sent or received while this chat is open, so only these animate in
   const stick = useRef(true);
+  const lastTap = useRef({});
+  const [unseen, setUnseen] = useState(null); // null while at the newest message, else how many came in below
+  const [theme, setTheme] = useState(savedTheme);
   const [scheduled, setScheduled] = useState([]);
   const [draft, setDraft] = useState(memory.drafts[peer.username] || '');
   const [timer, setTimer] = useState(memory.timers[peer.username] || 0);
@@ -122,7 +131,9 @@ export default function Conversation({ me, peer, users, socket, memory, activity
 
   useEffect(() => {
     const ours = (e) => [e.from, e.to].includes(peer.username) && [e.from, e.to].includes(me.username);
-    const onMessage = (e) => { if (ours(e)) { arrived.current.add(e.id); merge([e]); seen([e]); setScheduled((l) => l.filter((x) => x.id !== e.id)); } };
+    const onMessage = (e) => { if (ours(e)) {
+      if (!arrived.current.has(e.id)) { const { body } = read(me, peer, e); celebrate(body.text); if (e.from === peer.username && !isControl(body)) setUnseen((n) => (n === null ? n : n + 1)); }
+      arrived.current.add(e.id); merge([e]); seen([e]); setScheduled((l) => l.filter((x) => x.id !== e.id)); } };
     const onDeleted = ({ ids }) => {
       setEvents((old) => new Map([...old].filter(([id]) => !ids.includes(id))));
       setScheduled((l) => l.filter((x) => !ids.includes(x.id)));
@@ -318,8 +329,18 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   const tap = (e, m) => {
     if (e.target.closest('a, button')) return;
     if (selected) toggle(m.id);
-    else if (window.getSelection().toString() === '') setMenu(m.id);
+    else if (window.getSelection().toString() === '') {
+      // A second tap soon after the first sends a heart; a single tap opens the actions.
+      const again = lastTap.current.id === m.id && Date.now() - lastTap.current.at < 300;
+      clearTimeout(lastTap.current.timer);
+      if (again) {
+        lastTap.current = {};
+        burst(document.getElementById('m-' + m.id)?.querySelector('.body'), ['❤️', '💖', '💕']);
+        if (m.reactions[me.username] !== '❤️') react(m, '❤️');
+      } else lastTap.current = { id: m.id, at: Date.now(), timer: setTimeout(() => setMenu(m.id), 300) };
+    }
   };
+  const toNewest = () => { stick.current = true; setUnseen(null); list.current.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' }); };
   const jump = (id) => document.getElementById('m-' + id)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 
   const open = menu && find(menu);
@@ -342,6 +363,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
     if (m.body.file) return <Attachment body={m.body} onError={setStatus}
       covered={theirs && isPicture(m.body) && !opened.has(m.id)} onOpen={isPicture(m.body) ? () => openPicture(m) : undefined} />;
     if (m.body.sticker) return <Sticker id={m.body.sticker} />;
+    if (jumbo(m.body.text)) return <span className="big-emoji">{m.body.text}</span>;
     return <Rich text={String(m.body.text)} />;
   }
 
@@ -370,9 +392,14 @@ export default function Conversation({ me, peer, users, socket, memory, activity
     </button>}
 
     <Countdown messages={visible} username={peer.username} name={name} mine={!!peer.keepMine} theirs={!!peer.keepTheirs} onChange={onKeep} />
-    <div className="messages" ref={list} onScroll={(e) => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }}>
+    <div className={'messages theme-' + theme} ref={list} onScroll={(e) => {
+      const l = e.currentTarget; const left = l.scrollHeight - l.scrollTop - l.clientHeight;
+      stick.current = left < 80;
+      setUnseen((n) => (left < 160 ? null : n ?? 0));
+    }}>
       {!visible.length && <div className="starters">
-        <Avatar name={peer.username} v={peer.avatar} />
+        <span className="duo"><Buddy happy /><Avatar name={peer.username} v={peer.avatar} /></span>
+        <h3>Say hi to {name}!</h3>
         <p className="note">Nothing here yet. Only you and {name} can read what comes next.</p>
         {['Hey 👋', 'Can you talk?', 'Let’s compare safety numbers'].map((t) => <button key={t} onClick={() => setDraft(t)}>{t}</button>)}
       </div>}
@@ -381,14 +408,19 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         const newDay = !prev || day(prev.ts) !== day(m.ts);
         const first = newDay || prev.from !== m.from || m.ts - prev.ts > 5 * 60_000;
         const own = m.from === me.username;
+        const next = visible[i + 1];
+        const end = !next || next.from !== m.from || next.ts - m.ts > 5 * 60_000 || day(next.ts) !== day(m.ts);
+        const plain = !m.body.once && !m.once && !m.body.reply && !m.body.forwarded;
+        const bare = plain && (m.body.sticker && !m.body.file ? 'bare' : jumbo(m.body.text) ? 'bare jumbo' : '');
         const quoted = m.body.reply && find(m.body.reply);
         const reactions = Object.entries(m.reactions);
         return <Fragment key={m.id}>
           {newDay && <div className="day">{day(m.ts)}</div>}
           {first && <div className={'who' + (own ? ' mine' : '')}>{own ? myName : name}</div>}
-          <div id={'m-' + m.id} className={'msg' + (own ? ' mine' : '') + (m.bad ? ' bad' : '') + (selected?.has(m.id) ? ' selected' : '') + (arrived.current.has(m.id) ? ' fresh' : '')}
+          <div id={'m-' + m.id} className={'msg' + (own ? ' mine' : '') + (m.bad ? ' bad' : '') + (selected?.has(m.id) ? ' selected' : '') + (arrived.current.has(m.id) ? ' fresh' : '') + (end ? ' group-end' : '') + (bare ? ' ' + bare : '')}
             onClick={(e) => tap(e, m)}>
             {selected && <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggle(m.id)} aria-label="Select message" />}
+            {!own && <span className="mini" aria-hidden="true">{end && <Avatar name={peer.username} v={peer.avatar} />}</span>}
             <div className="body">
               {m.body.forwarded && <small className="tag">↪ Forwarded</small>}
               {m.body.reply && <button className="quote" onClick={() => quoted && jump(quoted.id)}>
@@ -413,7 +445,8 @@ export default function Conversation({ me, peer, users, socket, memory, activity
       })}
     </div>
 
-    {activity && <div className="activity" role="status"><span className="dots3"><i /><i /><i /></span>{name} is {activity === 'typing' ? 'typing' : 'sending a file'}</div>}
+    {unseen !== null && <div className="to-newest"><button onClick={toNewest} aria-label="Jump to the newest message">↓{unseen > 0 && <b>{unseen}</b>}</button></div>}
+    {activity && <div className="activity" role="status"><Avatar name={peer.username} v={peer.avatar} /><span className="dots3"><i /><i /><i /></span>{name} is {activity === 'typing' ? 'typing' : 'sending a file'}</div>}
     {scheduled.length > 0 && <div className="scheduled">
       <button className="link" onClick={() => setShowScheduled(!showScheduled)}>🕒 {scheduled.length} scheduled</button>
       {showScheduled && scheduled.map((m) => <div key={m.id}>
@@ -439,13 +472,13 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         {once && <span>👁 View once<button onClick={() => setOnce(false)} aria-label="Turn off view once">✕</button></span>}
         {sendAt && <span>🕒 {new Date(sendAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}<button onClick={() => setSendAt('')} aria-label="Send now instead">✕</button></span>}
       </div>}
-      <form className="composer" onSubmit={submit}>
+      <form className={'composer theme-' + theme} onSubmit={submit}>
         <button type="button" className={'tool' + (panel === 'more' ? ' on' : '')} onClick={() => setPanel(panel === 'more' ? '' : 'more')} aria-label="More options"><Icon name="plus" /></button>
         <textarea ref={input} rows={Math.min(5, draft.split('\n').length)} value={draft} onChange={(e) => { setDraft(e.target.value); signal(e.target.value.trim() && !editing ? 'typing' : 'none'); }}
           onBlur={() => signal('none')}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}
           enterKeyHint="send"
-          placeholder="Send a chat" aria-label="Message" maxLength={4000} disabled={changed} />
+          placeholder="Say something sweet…" aria-label="Message" maxLength={4000} disabled={changed} />
         <button type="button" className={'tool' + (panel === 'emoji' || panel === 'stickers' ? ' on' : '')} onClick={() => setPanel(panel === 'emoji' || panel === 'stickers' ? '' : 'emoji')} aria-label="Emoji and stickers"><Icon name="smile" /></button>
         <button className={'send' + (draft.trim() ? ' ready' : '')} disabled={changed || !draft.trim()} aria-label="Send" onMouseDown={(e) => e.preventDefault()}><Icon name="send" /></button>
       </form>
@@ -454,6 +487,10 @@ export default function Conversation({ me, peer, users, socket, memory, activity
         <label className="choice">⏱ Disappearing messages
           <select value={timer} onChange={(e) => setTimer(Number(e.target.value))}>{TIMERS.map(([v, l]) => <option key={v} value={v}>{v === 0 && peer.keepMine && peer.keepTheirs ? 'Off' : l}</option>)}</select></label>
         <label className="choice">🕒 Send later<input type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} /></label>
+        <div className="choice">🎨 Chat colours<span className="themes">
+          {THEMES.map((t) => <button key={t} type="button" className={'theme-dot theme-' + t + (t === theme ? ' on' : '')} aria-label={t + ' colours'} aria-pressed={t === theme}
+            onClick={(e) => { localStorage.setItem('chat-theme', t); setTheme(t); burst(e.currentTarget, ['✨', '🎨']); }} />)}
+        </span></div>
         <label className="choice">👁 Next message is view once<input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} /></label>
       </div>}
       {(panel === 'emoji' || panel === 'stickers') && !changed && <div className="panel">

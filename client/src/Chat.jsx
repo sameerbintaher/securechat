@@ -17,6 +17,9 @@ import Notices from './Notices.jsx';
 import { fitKeyboard } from './keyboard.js';
 import { AddFriend, Requests, Blocked } from './Friends.jsx';
 
+const hue = (name) => 'hue-' + [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
+const greeting = (hour = new Date().getHours()) => hour < 5 ? ['Still up', '🌙'] : hour < 12 ? ['Good morning', '☀️'] : hour < 18 ? ['Good afternoon', '🌤️'] : ['Good evening', '✨'];
+
 const MOODS = { available: ['😊', 'Available'], busy: ['⏳', 'Busy'], away: ['🌙', 'Away'], dnd: ['🤫', 'Do not disturb'] };
 
 export default function Chat({ me, onLogout }) {
@@ -176,6 +179,8 @@ export default function Chat({ me, onLogout }) {
   quietRef.current = quiet;
   // The unread count in the tab title is the one thing that calls for attention, so do not disturb silences it.
   useEffect(() => { document.title = unreadPeople && !quiet ? `(${unreadPeople}) SecureChat` : 'SecureChat'; }, [unreadPeople, quiet]);
+  const online = users.filter((u) => u.online);
+  const [hello, sign] = greeting();
   const shown = users
     .filter((u) => `${u.username} ${u.displayName || ''} ${u.nickname || ''}`.toLowerCase().includes(search.trim().toLowerCase()) && (!onlyUnread || unread[u.username]))
     .sort((a, b) => (unread[b.username] ? 1 : 0) - (unread[a.username] ? 1 : 0));
@@ -195,6 +200,17 @@ export default function Chat({ me, onLogout }) {
         {searching && <div className="search">
           <input ref={searchBox} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search friends" aria-label="Search contacts" autoFocus />
         </div>}
+        {!searching && <div className="greet">
+          <div><h2>{hello}, {mine.displayName || me.username} <i aria-hidden="true">{sign}</i></h2>
+            <p>{unreadPeople ? `${unreadPeople} new ${unreadPeople === 1 ? 'chat is' : 'chats are'} waiting 💌` : online.length ? `${online.length} ${online.length === 1 ? 'friend is' : 'friends are'} here right now` : 'Send someone a little hello 👋'}</p></div>
+          <Buddy happy={unreadPeople > 0} />
+        </div>}
+        {!searching && online.length > 0 && <div className="pals" aria-label="Online now">
+          {online.map((u) => <button key={u.username} className={'pal ' + hue(u.username)} onClick={() => select(u)} aria-label={`Open chat with ${nameOf(u)}, online`}>
+            <span className="face"><Avatar name={u.username} v={u.avatar} /><span className={'live ' + stateOf(u)} /></span>
+            <small className="clip">{nameOf(u)}</small>
+          </button>)}
+        </div>}
         <div className="chips">
           <button className={onlyUnread ? '' : 'on'} onClick={() => setOnlyUnread(false)}>All</button>
           <button className={onlyUnread ? 'on' : ''} onClick={() => setOnlyUnread(true)}>Unread{unreadPeople > 0 && ` · ${unreadPeople}`}</button>
@@ -203,11 +219,11 @@ export default function Chat({ me, onLogout }) {
           <Requests list={friends.incoming} onChange={loadUsers} />
           {shown.map((u) => {
             const n = unread[u.username];
-            return <div key={u.username} className={'item' + (peer?.username === u.username ? ' active' : '') + (n ? ' unread' : '')}>
+            return <div key={u.username} className={'item ' + hue(u.username) + (peer?.username === u.username ? ' active' : '') + (n ? ' unread' : '')}>
               <button className="contact" onClick={() => select(u)}>
                 <span className="face"><Avatar name={u.username} v={u.avatar} />{u.online && <span className={'live ' + stateOf(u)} title={lastSeenText(u)} />}</span>
                 <span className="title"><b>{nameOf(u)}</b>
-                  <small><i className="mark-dot" />{doing[u.username] ? <span className="clip doing">{ACTIVITY[doing[u.username]]}</span> : n ? <>New chat <span className="badge">{n}</span></> : <span className="clip">{memory.current.drafts[u.username]?.trim() && u.username !== peer?.username ? 'Draft: ' + memory.current.drafts[u.username] : statusOf(u) || lastSeenText(u) || 'Tap to chat'}</span>}</small></span>
+                  <small><i className="mark-dot" />{doing[u.username] ? <span className="clip doing">{ACTIVITY[doing[u.username]]} <span className="dots3" aria-hidden="true"><i /><i /><i /></span></span> : n ? <>New chat <span className="badge">{n}</span></> : <span className="clip">{memory.current.drafts[u.username]?.trim() && u.username !== peer?.username ? 'Draft: ' + memory.current.drafts[u.username] : statusOf(u) || lastSeenText(u) || 'Tap to chat'}</span>}</small></span>
               </button>
               <button className="tool faint" onClick={() => select(u, true)} title="Safety number" aria-label={`Safety number with ${u.username}`}><Icon name="shield" /></button>
             </div>;

@@ -35,3 +35,19 @@ document.addEventListener('pointerdown', (e) => {
   pressed.classList.add('boing');
   pressed.addEventListener('animationend', () => pressed.classList.remove('boing'), { once: true });
 }, { passive: true });
+
+// A shower of little things across the screen, for messages worth celebrating.
+const PARTIES = [
+  [/happy birthday|congrat|🎉|🥳|🎂/i, ['🎉', '🎊', '✨', '🎈']],
+  [/love you|miss you|❤️|😍|🥰|😘/i, ['❤️', '💖', '💕', '🌸']],
+  [/good ?night|sweet dreams|🌙/i, ['🌙', '⭐', '✨', '💤']],
+  [/good ?morning|☀️|🌞/i, ['☀️', '🌻', '✨', '🐣']],
+];
+export function celebrate(text) {
+  const pieces = !calm.matches && typeof text === 'string' && PARTIES.find(([words]) => words.test(text))?.[1];
+  if (!pieces) return;
+  for (let i = 0; i < 26; i++) {
+    setTimeout(() => spawn('petal', Math.random() * window.innerWidth, -30, pieces[i % pieces.length],
+      Math.random() * 120 - 60, window.innerHeight * (0.6 + Math.random() * 0.45)), i * 45);
+  }
+}
