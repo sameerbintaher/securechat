@@ -685,3 +685,8 @@ button.theme-dot.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); 
 @keyframes halo { from { opacity: .8; } to { opacity: 0; transform: scale(1.55); } }
 @keyframes petal { from { opacity: 1; } 80% { opacity: 1; } to { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(220deg); } }
 @media (max-height: 640px) { .greet .buddy { width: 60px; } .greet { padding-block: .6rem; margin-bottom: .4rem; } }
+
+/* The floating bar keeps clear of the home bar with its margin only, and the add button always sits above it. */
+:root { --safe-bottom: env(safe-area-inset-bottom, 0px); }
+.chat aside > nav { margin-bottom: calc(.6rem + var(--safe-bottom)); padding: .35rem; }
+.chat .fab { bottom: calc(var(--safe-bottom) + 5.6rem); }
