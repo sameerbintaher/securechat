@@ -746,3 +746,14 @@ button.call-shrink { position: absolute; z-index: 3; top: calc(.8rem + env(safe-
 @keyframes floatup { from { opacity: 0; transform: translateY(20px) scale(.6); } 15% { opacity: 1; } to { opacity: 0; transform: translateY(-48vh) scale(1.25) rotate(14deg); } }
 .call.video.live-call.mini .call-face { display: grid; }
 .call.mini .call-face .avatar { box-shadow: 0 0 0 calc(var(--voice) * 4px) #ffe93d; scale: none; }
+
+/* Banners for new messages */
+.note-pops { position: fixed; z-index: 44; top: calc(var(--app-top, 0px) + env(safe-area-inset-top) + .5rem); left: 50%; translate: -50% 0; width: min(100% - 1rem, 26rem); display: grid; gap: .45rem; pointer-events: none; }
+.note-pop { display: flex; align-items: center; pointer-events: auto; border-radius: 22px; background: var(--bg); box-shadow: 0 10px 30px #0000003d, 0 0 0 1.5px #ff8fbb66; animation: drop .45s var(--spring) both; }
+button.note-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: .7rem; padding: .6rem .3rem .6rem .7rem; background: none; color: var(--text); text-align: left; }
+.note-open .avatar { width: 42px; height: 42px; flex: none; }
+.note-open span { display: grid; min-width: 0; }
+.note-open b i { margin-left: .45rem; padding: .05rem .45rem; border-radius: 99px; background: var(--red); color: #fff; font-size: .68rem; font-style: normal; }
+.note-open small { color: var(--muted); font-weight: 500; }
+button.note-close { flex: none; width: 40px; padding: 0; background: none; color: var(--muted); }
+@keyframes drop { from { opacity: 0; transform: translateY(-130%); } }

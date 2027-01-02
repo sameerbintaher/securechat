@@ -27,7 +27,7 @@ function day(ts) {
   if (d === new Date(Date.now() - 86400_000).toDateString()) return 'Yesterday';
   return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 }
-const summary = (b) => b.once ? 'View once message' : b.text ?? (b.sticker === true ? 'Sticker' : b.sticker ? STICKERS[b.sticker]?.[1] || 'Sticker' : b.file ? '📎 ' + b.file.name : 'Message');
+export const summary = (b) => b.once ? 'View once message' : b.text ?? (b.sticker === true ? 'Sticker' : b.sticker ? STICKERS[b.sticker]?.[1] || 'Sticker' : b.file ? '📎 ' + b.file.name : 'Message');
 
 // Remember each contact's keys the first time we see them; warn loudly if they ever change.
 const pinKey = (me, peer) => `pin:${me}:${peer}`;
@@ -117,6 +117,7 @@ export default function Conversation({ me, peer, users, socket, memory, activity
   const seen = (items) => {
     const theirs = items.filter((e) => e.from === peer.username);
     if (!theirs.length || document.visibilityState !== 'visible') return;
+    socket.emit('seen', peer.username, () => {});
     if (receiptsOn()) socket.emit('read', peer.username, () => {});
     else socket.emit('delivered', theirs.slice(-200).map((e) => e.id), () => {});
   };

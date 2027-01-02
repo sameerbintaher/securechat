@@ -31,6 +31,7 @@ const message = new Schema({
   // Server-side bookkeeping, outside the signed envelope.
   expiresAt: { type: Date, expires: 0 }, deliverAt: Date, once: Boolean, daily: Boolean, // daily: expires by the 24-hour rule
   deliveredAt: Date, readAt: Date, hiddenFor: [String], starredBy: [String],
+  seenAt: Date, quiet: Boolean, // seenAt drives your own unread count, even with read receipts off
 }, { versionKey: false });
 message.index({ from: 1, to: 1, ts: -1 });
 export const Message = model('Message', message);

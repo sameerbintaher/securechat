@@ -36,7 +36,7 @@ const visibleTo = (me) => ({
 });
 
 function wire(m, me) {
-  const { _id, hiddenFor, starredBy, expiresAt, deliverAt, daily, ...e } = m;
+  const { _id, hiddenFor, starredBy, expiresAt, deliverAt, daily, seenAt, quiet, ...e } = m; // seenAt is the reader's secret
   return {
     ...e, starred: !!starredBy?.includes(me), scheduled: !!deliverAt,
     expiresAt: expiresAt ? +expiresAt : null,
@@ -109,6 +109,15 @@ export function messageRoutes(api, { auth, adminOnly, getIo }) {
   });
 }
 
+// How many new messages each person has sent you since you last opened their chat.
+export async function unreadCounts(me) {
+  const rows = await Message.aggregate([
+    { $match: { to: me, quiet: false, seenAt: null, deliverAt: null, hiddenFor: { $ne: me }, $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } },
+    { $group: { _id: '$from', count: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((r) => [r._id, r.count]));
+}
+
 export function messageSocket(io, socket, notify) {
   const me = socket.data.username;
   let windowStart = Date.now(), count = 0;
@@ -144,7 +153,7 @@ export function messageSocket(io, socket, notify) {
     const kept = daily && await isKept(me, e.to);
     const expiresAt = kept ? null : expiry(e.ts, meta.ttl); // a scheduled message counts from when it is delivered
     await Message.create({
-      ...e, once: !!meta.once,
+      ...e, once: !!meta.once, quiet: !!meta.quiet,
       deliverAt: meta.later ? new Date(e.ts) : null,
       expiresAt, daily: daily && !kept,
     });
@@ -169,6 +178,13 @@ export function messageSocket(io, socket, notify) {
     if (allowed.length !== ids.length) return { error: 'you can only delete your own messages for everyone' };
     await Message.deleteMany({ id: { $in: ids } });
     for (const m of allowed) io.to(m.deliverAt ? [`user:${m.from}`] : [`user:${m.from}`, `user:${m.to}`]).emit('deleted', { ids: [m.id] });
+  });
+
+  // Only you are told; the sender learns nothing from this.
+  on('seen', async (raw) => {
+    const peer = username.parse(raw);
+    const { modifiedCount } = await Message.updateMany({ from: peer, to: me, seenAt: null, deliverAt: null }, { seenAt: new Date() });
+    if (modifiedCount) socket.to(`user:${me}`).emit('seen');
   });
 
   on('delivered', async (raw) => {

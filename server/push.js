@@ -48,7 +48,7 @@ export function createPush({ secret, origin, send = sendNotification }) {
       // A device with the app open and in use plays its own sound instead.
       const busy = new Set([...io.sockets.adapter.rooms.get(`user:${to}`) || []]
         .map((id) => io.sockets.sockets.get(id)).filter((s) => s && !s.data.idle).map((s) => s.data.push));
-      const payload = JSON.stringify({ from: (await chatNames(to)).get(from)?.nickname || sender?.profile?.displayName || from, tag: kind === 'cleared' ? 'cleared-' + from : kind === 'call' || kind === 'missed' ? 'call-' + from : from, kind });
+      const payload = JSON.stringify({ from: (await chatNames(to)).get(from)?.nickname || sender?.profile?.displayName || from, peer: from, tag: kind === 'cleared' ? 'cleared-' + from : kind === 'call' || kind === 'missed' ? 'call-' + from : from, kind });
       for (const s of await PushSub.find({ username: to }).lean()) {
         if (busy.has(s.endpoint)) continue;
         send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { vapidDetails, TTL: kind === 'call' ? 45 : 86_400, urgency: 'high', timeout: 10_000 })

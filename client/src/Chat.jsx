@@ -11,10 +11,11 @@ import Buddy from './Buddy.jsx';
 import { chime, syncPush, disablePush, pushEndpoint } from './notify.js';
 import NotifySettings from './NotifySettings.jsx';
 import { remember, forget, isRemembered, clearRemembered } from './remember.js';
-import Conversation, { read, receiptsOn, keyChanged } from './Conversation.jsx';
+import Conversation, { read, receiptsOn, keyChanged, summary } from './Conversation.jsx';
 import Saved from './Saved.jsx';
 import Notices from './Notices.jsx';
 import Call from './Call.jsx';
+import Toasts from './Toasts.jsx';
 import * as C from '../../shared/crypto.js';
 import { fitKeyboard } from './keyboard.js';
 import { AddFriend, Requests, Blocked } from './Friends.jsx';
@@ -56,6 +57,11 @@ export default function Chat({ me, onLogout }) {
   const [kept, setKept] = useState(isRemembered);
   // A QR code or shared link opens that profile once you have signed in.
   const linked = useRef(new URLSearchParams(location.search).get('user'));
+  const [goTo, setGoTo] = useState(() => { // set by tapping a notification
+    const q = new URLSearchParams(location.search);
+    return q.get('chat') ? { peer: q.get('chat'), kind: q.get('kind') } : null;
+  });
+  const [toasts, setToasts] = useState([]); // new messages from people whose chat is not open
   const searchBox = useRef(null);
   const [unread, setUnread] = useState({}); // in memory only, like the keys
   const [, setTrusted] = useState(0);
@@ -67,7 +73,10 @@ export default function Chat({ me, onLogout }) {
   const loadMine = () => api('/profile/' + me.username).then(setMine).catch(() => {});
   const loadUsers = () => {
     api('/friends').then(setFriends).catch(() => {});
-    return api('/users').then((list) => { setUsers(list); setLoaded(true); }).catch((e) => setStatus(e.message));
+    return api('/users').then((list) => {
+      setUsers(list); setLoaded(true);
+      setUnread(Object.fromEntries(list.filter((u) => u.unread && u.username !== peerRef.current?.username).map((u) => [u.username, u.unread])));
+    }).catch((e) => setStatus(e.message));
   };
   const loadNotices = () => api('/notices').then(setNotices).catch(() => {});
   useEffect(() => {
@@ -103,12 +112,16 @@ export default function Chat({ me, onLogout }) {
       if (e.from === me.username) return;
       show(e.from, 'none');
       const from = usersRef.current.find((u) => u.username === e.from);
+      const opened = from && read(me, from, e);
       // Reactions, edits and pins are not new messages.
-      const fresh = !from || !isControl(read(me, from, e).body);
+      const fresh = !opened || !isControl(opened.body);
       if (fresh && !quietRef.current && !document.hidden) chime();
       if (peerRef.current?.username === e.from) return; // the open chat handles the rest
       s.emit('delivered', [e.id], () => {});
-      if (fresh) setUnread((u) => ({ ...u, [e.from]: (u[e.from] || 0) + 1 }));
+      if (fresh && !quietRef.current && !document.hidden) {
+        const text = !opened || opened.bad || keyChanged(me.username, from) ? 'New message' : summary(opened.body);
+        setToasts((list) => [{ from: e.from, text, id: e.id, count: (list.find((t) => t.from === e.from)?.count || 0) + 1 }, ...list.filter((t) => t.from !== e.from)].slice(0, 3));
+      }
       loadUsers();
     });
     s.on('presence', ({ username, ...change }) => {
@@ -138,6 +151,8 @@ export default function Chat({ me, onLogout }) {
       loadNotices();
       if (fresh && !quietRef.current && !document.hidden) chime();
     });
+    s.on('seen', loadUsers);
+    s.on('deleted', loadUsers);
     s.on('friends', () => { loadUsers(); setVersion((v) => v + 1); });
     s.on('profile', ({ username }) => {
       loadUsers();
@@ -151,6 +166,31 @@ export default function Chat({ me, onLogout }) {
 
   useEffect(fitKeyboard, []);
 
+  // A tapped notification reaches an open app as a message, and a sleeping one as a note left behind.
+  useEffect(() => {
+    const onMessage = (e) => { if (e.data?.open) setGoTo(e.data.open); };
+    const pickUp = async () => {
+      if (document.visibilityState !== 'visible' || !window.caches) return;
+      const box = await caches.open('securechat-open');
+      const note = await (await box.match('/open'))?.json();
+      if (note && await box.delete('/open') && Date.now() - note.at < 5 * 60_000) setGoTo(note);
+    };
+    pickUp().catch(() => {});
+    const onShow = () => pickUp().catch(() => {});
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    document.addEventListener('visibilitychange', onShow);
+    return () => { navigator.serviceWorker?.removeEventListener('message', onMessage); document.removeEventListener('visibilitychange', onShow); };
+  }, []);
+
+  useEffect(() => {
+    if (!goTo || !loaded) return;
+    const friend = users.find((u) => u.username === goTo.peer);
+    if (goTo.kind === 'request') openNotices();
+    else if (friend) select(friend);
+    setGoTo(null);
+    if (location.search.includes('chat=')) history.replaceState(null, '', location.pathname);
+  }, [goTo, loaded]);
+
   function select(u, number = false) {
     peerRef.current = u;
     setPeer(u);
@@ -160,6 +200,7 @@ export default function Chat({ me, onLogout }) {
     setShowSaved(false);
     setShowNotices(false);
     setUnread(({ [u.username]: _, ...rest }) => rest);
+    setToasts((list) => list.filter((t) => t.from !== u.username));
   }
 
   async function keepSignedIn(on) {
@@ -294,6 +335,7 @@ export default function Chat({ me, onLogout }) {
             activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} onKeep={loadUsers}
             onCall={(video) => { if (!callRef.current) setCall({ id: crypto.randomUUID(), username: peer.username, video }); }} />}
         {status && <div className="banner">{status}</div>}
+        <Toasts list={toasts} users={users} nameOf={nameOf} onOpen={select} onDone={(from) => setToasts((list) => list.filter((t) => t.from !== from))} />
         {call && users.find((u) => u.username === call.username) && (() => {
           const other = users.find((u) => u.username === call.username);
           return <Call key={call.id} me={me} peer={other} name={nameOf(other)} call={call} socket={socket.current} onClose={() => setCall(null)} />;

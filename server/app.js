@@ -16,7 +16,7 @@ import { presenceSocket } from './presence.js';
 import { createPush } from './push.js';
 import { friendRoutes, friendNames, areFriends, befriend, migrateFriends, chatNames } from './friends.js';
 import { token, sha256, hashAuth, equal, fakeSalt } from './security.js';
-import { messageRoutes, messageSocket, deliverDue, TIMERS, MONTH, expiry } from './messages.js';
+import { messageRoutes, messageSocket, deliverDue, TIMERS, MONTH, expiry, unreadCounts } from './messages.js';
 import { createInvite, removeAccount } from './accounts.js';
 
 export const MAX_FILE = 10 * 1024 * 1024;
@@ -156,8 +156,8 @@ export async function createServer({ origin, secret, production = false, staticD
 
   api.get('/users', auth, async (req, res) => {
     const users = await User.find({ username: { $in: await friendNames(req.user) } }).sort({ username: 1 }).limit(200).lean();
-    const names = await chatNames(req.user);
-    res.json(users.map((u) => ({ ...card(io, u), ...names.get(u.username), signPublic: u.signPublic, boxPublic: u.boxPublic })));
+    const [names, unread] = await Promise.all([chatNames(req.user), unreadCounts(req.user)]);
+    res.json(users.map((u) => ({ ...card(io, u), ...names.get(u.username), unread: unread.get(u.username) || 0, signPublic: u.signPublic, boxPublic: u.boxPublic })));
   });
 
   profileRoutes(api, { auth, getIo: () => io });

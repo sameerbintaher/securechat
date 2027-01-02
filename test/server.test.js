@@ -452,6 +452,15 @@ test('server', { skip: !url && 'set TEST_MONGO_URL' }, async (t) => {
     assert.equal((await next(gil, 'message')).id, later.id);
     assert.equal((await history(gil, 'fay')).length, 1);
 
+    const unreadFrom = async () => (await (await call('/users', { cookie: gil.cookie })).json()).find((u) => u.username === 'fay').unread;
+    await gil.socket.emitWithAck('seen', 'fay');
+    await write(fay, gil);
+    await write(fay, gil, { quiet: true });
+    assert.equal(await unreadFrom(), 1, 'reactions and edits are not counted');
+    await gil.socket.emitWithAck('seen', 'fay');
+    assert.equal(await unreadFrom(), 0);
+    assert.ok((await history(fay, 'gil')).every((m) => !('seenAt' in m)), 'the sender cannot tell when it was seen');
+
     assert.ok((await write(fay, gil, { ttl: 7 })).res.error, 'unknown timer');
     const gone = await write(fay, gil, { ttl: 30 }, Date.now() - 31_000);
     assert.ok(!(await history(gil, 'fay')).some((m) => m.id === gone.id));
