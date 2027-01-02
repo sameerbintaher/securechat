@@ -292,7 +292,7 @@ export default function Chat({ me, onLogout }) {
         </div>
         : <Conversation key={peer.username} me={me} peer={current} users={users} socket={socket.current} memory={memory.current}
             activity={doing[peer.username]} startWithNumber={withNumber} onBack={close} onProfile={() => openProfile(peer.username)} onKeep={loadUsers}
-            onCall={(video) => setCall({ id: crypto.randomUUID(), username: peer.username, video })} />}
+            onCall={(video) => { if (!callRef.current) setCall({ id: crypto.randomUUID(), username: peer.username, video }); }} />}
         {status && <div className="banner">{status}</div>}
         {call && users.find((u) => u.username === call.username) && (() => {
           const other = users.find((u) => u.username === call.username);
