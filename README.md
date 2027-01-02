@@ -4,8 +4,8 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 
 <p>
   <img src="docs/screenshots/sign-in.png" width="240" alt="Sign-in screen with a chat-bubble mascot">
-  <img src="docs/screenshots/chat-list.png" width="240" alt="Chat list with a friend request">
-  <img src="docs/screenshots/chat.png" width="240" alt="A conversation with formatting, a link preview and a sticker">
+  <img src="docs/screenshots/chat-list.png" width="240" alt="Chat list with a greeting, online friends and chat cards">
+  <img src="docs/screenshots/chat.png" width="240" alt="A conversation in chat bubbles with a countdown, a link preview and a sticker">
 </p>
 
 ## Contents
@@ -54,6 +54,10 @@ A private, invite-only chat app for a small group. Messages and files are end-to
 - Admin panel for invites, members and reports
 
 ## Screenshots
+
+| Notification center | Keep a chat | Chat colours |
+|---|---|---|
+| <img src="docs/screenshots/notifications.png" width="240" alt="A friend request and a notice that messages disappeared"> | <img src="docs/screenshots/keep-chat.png" width="240" alt="Choosing to keep a chat"> | <img src="docs/screenshots/colours.png" width="240" alt="Message options and the five chat colours"> |
 
 | Message actions | Stickers | Add a friend |
 |---|---|---|
